@@ -83,7 +83,17 @@ app.use('/api/users/reset-password', authLimiter);
 
 // Middleware
 app.use(express.json());
-app.use(helmet());
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'", "'unsafe-inline'", "https://unpkg.com"],
+      styleSrc: ["'self'", "'unsafe-inline'", "https://unpkg.com"],
+      imgSrc: ["'self'", "data:", "https://unpkg.com"],
+      connectSrc: ["'self'", "https://unpkg.com"],
+    },
+  },
+}));
 
 // Swagger docs
 const swaggerUiOptions = {
