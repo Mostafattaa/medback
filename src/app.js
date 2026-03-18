@@ -88,14 +88,15 @@ app.use(helmet({
       defaultSrc: ["'self'"],
       scriptSrc: ["'self'", "'unsafe-inline'", "https://unpkg.com"],
       styleSrc: ["'self'", "'unsafe-inline'", "https://unpkg.com"],
-      imgSrc: ["'self'", "data:", "https://unpkg.com"],
-      connectSrc: ["'self'", "https://unpkg.com"],
+      imgSrc: ["'self'", "data:", "https://unpkg.com", "https://validator.swagger.io"],
+      connectSrc: ["'self'", "https://unpkg.com", "https://validator.swagger.io"],
     },
   },
 }));
 
 // Swagger docs — serve via CDN to avoid Vercel static asset routing issues
 app.get(["/api-docs", "/api-docs/"], (req, res) => {
+  const specJson = JSON.stringify(swaggerSpec);
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -110,7 +111,7 @@ app.get(["/api-docs", "/api-docs/"], (req, res) => {
   <script>
     window.onload = () => {
       SwaggerUIBundle({
-        url: "/api-docs.json",
+        spec: ${specJson},
         dom_id: "#swagger-ui",
         presets: [SwaggerUIBundle.presets.apis, SwaggerUIStandalonePreset],
         layout: "StandaloneLayout",
