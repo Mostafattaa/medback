@@ -2,7 +2,10 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 
-const CHAIN_FILE = path.join(__dirname, "chain.json");
+// For Vercel/serverless: use /tmp directory (ephemeral)
+const CHAIN_FILE = process.env.VERCEL 
+  ? path.join('/tmp', 'chain.json')
+  : path.join(__dirname, "chain.json");
 
 // ---------------------------------------------------------------------------
 // Block

@@ -1,15 +1,19 @@
 {
   "name": "blood-donation-app",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Blood Donation Management System API",
+  "main": "api/index.js",
+  "engines": {
+    "node": ">=18.x"
+  },
   "scripts": {
     "start": "node src/app.js",
     "start:dev": "nodemon src/app.js",
     "seed": "node seed.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "vercel-build": "echo 'Building for Vercel...'"
   },
-  "keywords": [],
+  "keywords": ["blood-donation", "healthcare", "api", "express", "mongodb"],
   "author": "",
   "license": "ISC",
   "type": "commonjs",

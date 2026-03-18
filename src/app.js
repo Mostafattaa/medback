@@ -7,6 +7,9 @@ const helmet = require('helmet');
 const AppError = require('./utils/app.error');
 const rateLimit = require('express-rate-limit');
 
+// API Base URL: https://medbackk.vercel.app
+// Local: http://localhost:5000
+
 const globalLimiter = rateLimit({
   max: 100, 
   windowMs: 60 * 60 * 1000, 
@@ -19,19 +22,34 @@ const authLimiter = rateLimit({
 });
 const app = express();
 
+// Connect to Database (with connection reuse for serverless)
+let isConnected = false;
+const initDB = async () => {
+  if (!isConnected) {
+    await connectDB();
+    isConnected = true;
+  }
+};
 
-// Connect to Database
-connectDB();
+// Initialize DB connection
+initDB().catch(err => console.error('Database connection error:', err));
 
 // CORS Configuration
+// Production URL: https://medbackk.vercel.app
+// Allowed origins include local development and production URLs
 const corsOptions = {
   origin: function (origin, callback) {
     // Allow requests with no origin (mobile apps, Postman, etc.)
     if (!origin) return callback(null, true);
     
     const allowedOrigins = process.env.ALLOWED_ORIGINS 
-      ? process.env.ALLOWED_ORIGINS.split(',')
-      : ['http://localhost:3000', 'http://localhost:3001', 'http://localhost:5173'];
+      ? process.env.ALLOWED_ORIGINS.split(',').map(o => o.trim())
+      : [
+          'http://localhost:3000', 
+          'http://localhost:3001', 
+          'http://localhost:5173',
+          'https://medbackk.vercel.app'
+        ];
     
     if (allowedOrigins.indexOf(origin) !== -1 || process.env.NODE_ENV === 'development') {
       callback(null, true);
@@ -69,7 +87,18 @@ app.use("/api/admin", require("./routes/admin.routes"));
 app.use("/api/appointments", require("./routes/hospital.routes"));
 
 app.get("/", (req, res) => {
-  res.send("Blood Donation API is running...");
+  res.json({
+    message: "Blood Donation API is running...",
+    version: "1.0.0",
+    baseUrl: process.env.API_BASE_URL || "http://localhost:5000",
+    endpoints: {
+      users: "/api/users",
+      hospitals: "/api/hospitals",
+      admin: "/api/admin",
+      blockchain: "/api/blockchain",
+      chatbot: "/api/chatbot"
+    }
+  });
 });
 
 //alert 
