@@ -1,0 +1,812 @@
+const Hospital = require("../models/hospital.model");
+const EmergencyAlert = require("../models/emergency-alert.model");
+const BloodInventory = require("../models/blood-inventory.model");
+const Report = require("../models/report.model");
+const DonationRequest = require("../models/donation-request.model");
+const ReceiveRequest = require("../models/receive-request.model");
+const Appointment = require("../models/appointment.model");
+const Notification = require("../models/notification.model");
+const MedicalRecord = require("../models/medical-record.model");
+const User = require("../models/user.model");
+const blockchainService = require("../blockchain/blockchainService");
+const { getBloodReceiveFrom } = require("../utils/compatibility");
+
+// ─────────────────────────────────────────────────────────────────────────────
+// AUTH
+// ─────────────────────────────────────────────────────────────────────────────
+
+// @desc    Register a new hospital
+// @route   POST /api/hospitals/register
+exports.registerHospital = async (req, res) => {
+  try {
+    const hospital = await Hospital.create(req.body);
+    const token = hospital.generateToken();
+    res.status(201).json({ hospital, token });
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+};
+
+// @desc    Login hospital
+// @route   POST /api/hospitals/login
+exports.loginHospital = async (req, res) => {
+  try {
+    const { email, password } = req.body;
+    const hospital = await Hospital.findOne({ email });
+    if (hospital && (await hospital.matchPassword(password))) {
+      const token = hospital.generateToken();
+      res.json({ hospital, token });
+    } else {
+      res.status(401).json({ message: "Invalid email or password" });
+    }
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PROFILE
+// ─────────────────────────────────────────────────────────────────────────────
+
+// @desc    Get own hospital profile
+// @route   GET /api/hospitals/me
+exports.getHospitalProfile = async (req, res) => {
+  try {
+    const hospital = await Hospital.findById(req.hospital._id).select(
+      "-password",
+    );
+    if (!hospital)
+      return res.status(404).json({ message: "Hospital not found" });
+    res.json(hospital);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Update own hospital profile
+// @route   PUT /api/hospitals/profile
+exports.updateHospitalProfile = async (req, res) => {
+  try {
+    const allowedFields = [
+      "name",
+      "address",
+      "phone",
+      "hasBloodBank",
+      "location",
+      "staffRole",
+    ];
+    const updates = {};
+    allowedFields.forEach((field) => {
+      if (req.body[field] !== undefined) updates[field] = req.body[field];
+    });
+
+    const hospital = await Hospital.findByIdAndUpdate(
+      req.hospital._id,
+      updates,
+      { new: true, runValidators: true },
+    ).select("-password");
+
+    if (!hospital)
+      return res.status(404).json({ message: "Hospital not found" });
+    res.json(hospital);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// REQUESTS — VIEW
+// ─────────────────────────────────────────────────────────────────────────────
+
+// @desc    Get all incoming receive + donation requests
+// @route   GET /api/hospitals/requests
+// @query   ?type=receive|donation  &status=Pending  &bloodType=A+  &isUrgent=true
+exports.getRequests = async (req, res) => {
+  try {
+    const { type, status, bloodType, isUrgent } = req.query;
+
+    // Build filter dynamically
+    const filter = {};
+    if (status) filter.status = status;
+    if (bloodType) filter.bloodType = bloodType;
+    if (isUrgent !== undefined) filter.isUrgent = isUrgent === "true";
+
+    let donationRequests = [];
+    let receiveRequests = [];
+
+    if (!type || type === "donation") {
+      donationRequests = await DonationRequest.find(filter)
+        .populate("userId", "firstName lastName email phone")
+        .populate("donorId", "firstName lastName email")
+        .sort({ createdAt: -1 });
+    }
+
+    if (!type || type === "receive") {
+      receiveRequests = await ReceiveRequest.find(filter)
+        .populate("userId", "firstName lastName email phone")
+        .sort({ createdAt: -1 });
+    }
+
+    res.json({
+      donation: donationRequests,
+      receive: receiveRequests,
+      totals: {
+        donation: donationRequests.length,
+        receive: receiveRequests.length,
+        total: donationRequests.length + receiveRequests.length,
+      },
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Get full detail of a single request
+// @route   GET /api/hospitals/requests/:type/:id
+exports.getRequestById = async (req, res) => {
+  try {
+    const { type, id } = req.params;
+    let request;
+
+    if (type === "donation") {
+      request = await DonationRequest.findById(id)
+        .populate("userId", "firstName lastName email phone age gender")
+        .populate("donorId", "firstName lastName email")
+        .populate("reviewedBy", "name email");
+    } else if (type === "receive") {
+      request = await ReceiveRequest.findById(id)
+        .populate("userId", "firstName lastName email phone age gender")
+        .populate("hospitalId", "name email address")
+        .populate("reviewedBy", "name email");
+    } else {
+      return res
+        .status(400)
+        .json({ message: "Invalid type. Use 'donation' or 'receive'" });
+    }
+
+    if (!request) return res.status(404).json({ message: "Request not found" });
+    res.json(request);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// REQUESTS — REVIEW (approve / deny)
+// ─────────────────────────────────────────────────────────────────────────────
+
+// @desc    Review Donation or Receive Request (approve/deny)
+// @route   PATCH /api/hospitals/review-request/:type/:id
+exports.reviewRequest = async (req, res) => {
+  try {
+    const { type, id } = req.params;
+    const { status } = req.body;
+    let request;
+
+    if (type === "donation") {
+      request = await DonationRequest.findByIdAndUpdate(
+        id,
+        { status, reviewedBy: req.hospital._id },
+        { new: true },
+      );
+    } else if (type === "receive") {
+      request = await ReceiveRequest.findByIdAndUpdate(
+        id,
+        { status, reviewedBy: req.hospital._id },
+        { new: true },
+      );
+    } else {
+      return res.status(400).json({ message: "Invalid request type" });
+    }
+
+    if (!request) return res.status(404).json({ message: "Request not found" });
+
+    // Record on blockchain
+    const { txHash, blockIndex } = blockchainService.recordReview(
+      request,
+      req.hospital,
+      status,
+      type,
+    );
+    request.blockchainTxHash = txHash;
+    request.blockIndex = blockIndex;
+    await request.save();
+
+    // Notify the requesting user
+    const targetUserId = request.userId;
+    if (targetUserId) {
+      await Notification.create({
+        userId: targetUserId,
+        objective: `Your ${type} request has been ${status} by ${req.hospital.name}.`,
+        requestId: request._id,
+      });
+    }
+
+    res.json(request);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MATCHING
+// ─────────────────────────────────────────────────────────────────────────────
+
+// @desc    Find eligible + blood-compatible donors
+// @route   GET /api/hospitals/matched-donors
+// @query   ?bloodType=A+  &maxDistanceKm=20  &lat=30.06  &lng=31.24
+exports.getMatchedDonors = async (req, res) => {
+  try {
+    const { bloodType, maxDistanceKm = 30, lat, lng } = req.query;
+
+    if (!bloodType) {
+      return res
+        .status(400)
+        .json({ message: "bloodType query param is required" });
+    }
+
+    // Get compatible donor blood types from compatibility map
+    const compatibleTypes = getBloodReceiveFrom(bloodType);
+    if (!compatibleTypes.length) {
+      return res
+        .status(400)
+        .json({ message: `Unknown blood type: ${bloodType}` });
+    }
+
+    // Base filter: available donors with compatible blood type
+    let userFilter = { isAvailable: true, role: "User" };
+
+    // ── Geo filter ────────────────────────────────────────────────────────
+    // If hospital location and donor lat/lng are provided, use $near.
+    // Falls back to no geo-filter if coordinates are missing.
+    const hasGeo = lat && lng;
+    if (hasGeo) {
+      userFilter.location = {
+        $near: {
+          $geometry: {
+            type: "Point",
+            coordinates: [parseFloat(lng), parseFloat(lat)],
+          },
+          $maxDistance: parseFloat(maxDistanceKm) * 1000, // metres
+        },
+      };
+    }
+
+    // Fetch candidate users
+    const candidateUsers = await User.find(userFilter).select(
+      "firstName lastName email phone age gender location isAvailable",
+    );
+
+    // Join with MedicalRecord to verify blood type compatibility + eligibility
+    const userIds = candidateUsers.map((u) => u._id);
+    const eligibleRecords = await MedicalRecord.find({
+      userId: { $in: userIds },
+      bloodType: { $in: compatibleTypes },
+      bloodEligible: true,
+    }).select("userId bloodType bloodEligible nextBloodEligibleDate");
+
+    const eligibleUserIds = new Set(
+      eligibleRecords.map((r) => r.userId.toString()),
+    );
+
+    // Merge user + medical data
+    const matchedDonors = candidateUsers
+      .filter((u) => eligibleUserIds.has(u._id.toString()))
+      .map((u) => {
+        const record = eligibleRecords.find(
+          (r) => r.userId.toString() === u._id.toString(),
+        );
+        return {
+          _id: u._id,
+          firstName: u.firstName,
+          lastName: u.lastName,
+          email: u.email,
+          phone: u.phone,
+          location: u.location,
+          isAvailable: u.isAvailable,
+          bloodType: record?.bloodType,
+          bloodEligible: record?.bloodEligible,
+          nextBloodEligibleDate: record?.nextBloodEligibleDate,
+        };
+      });
+
+    res.json({
+      requestedBloodType: bloodType,
+      compatibleDonorTypes: compatibleTypes,
+      geoFiltered: hasGeo,
+      count: matchedDonors.length,
+      donors: matchedDonors,
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Assign a matched donor to a request
+// @route   PATCH /api/hospitals/requests/:type/:id/assign-donor
+exports.assignDonor = async (req, res) => {
+  try {
+    const { type, id } = req.params;
+    const { donorId } = req.body;
+
+    if (!donorId)
+      return res.status(400).json({ message: "donorId is required" });
+
+    const donor = await User.findById(donorId);
+    if (!donor) return res.status(404).json({ message: "Donor not found" });
+
+    let request;
+    if (type === "donation") {
+      request = await DonationRequest.findByIdAndUpdate(
+        id,
+        { donorId, status: "Matched", reviewedBy: req.hospital._id },
+        { new: true },
+      );
+    } else if (type === "receive") {
+      request = await ReceiveRequest.findByIdAndUpdate(
+        id,
+        { reviewedBy: req.hospital._id, status: "Matched" },
+        { new: true },
+      );
+    } else {
+      return res.status(400).json({ message: "Invalid type" });
+    }
+
+    if (!request) return res.status(404).json({ message: "Request not found" });
+
+    // Notify the donor
+    await Notification.create({
+      userId: donorId,
+      objective: `You have been matched as a blood donor by ${req.hospital.name}. Please confirm your availability.`,
+      requestId: request._id,
+    });
+
+    // Notify the requester (if different from donor)
+    if (request.userId && request.userId.toString() !== donorId.toString()) {
+      await Notification.create({
+        userId: request.userId,
+        objective: `A donor has been matched to your blood request by ${req.hospital.name}.`,
+        requestId: request._id,
+      });
+    }
+
+    res.json({
+      request,
+      assignedDonor: {
+        _id: donor._id,
+        firstName: donor.firstName,
+        lastName: donor.lastName,
+      },
+    });
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DONOR AVAILABILITY
+// ─────────────────────────────────────────────────────────────────────────────
+
+// @desc    Set donor availability (hospital marks donor unavailable after donation)
+// @route   PATCH /api/hospitals/users/:userId/availability
+exports.setUserAvailability = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const { isAvailable } = req.body;
+
+    if (isAvailable === undefined) {
+      return res
+        .status(400)
+        .json({ message: "isAvailable (boolean) is required" });
+    }
+
+    const user = await User.findByIdAndUpdate(
+      userId,
+      { isAvailable },
+      { new: true },
+    ).select("-password");
+
+    if (!user) return res.status(404).json({ message: "User not found" });
+
+    // Notify the donor
+    const statusLabel = isAvailable ? "available" : "temporarily unavailable";
+    await Notification.create({
+      userId,
+      objective: `Your donor status has been updated to "${statusLabel}" by ${req.hospital.name}.`,
+    });
+
+    res.json({ message: `Donor marked as ${statusLabel}`, user });
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// APPOINTMENTS
+// ─────────────────────────────────────────────────────────────────────────────
+
+// @desc    Schedule Appointment
+// @route   POST /api/hospitals/schedule-appointment
+exports.scheduleAppointment = async (req, res) => {
+  try {
+    const { userId, date, notes } = req.body;
+    const newAppointment = await Appointment.create({
+      userId,
+      date,
+      notes,
+      status: "Scheduled",
+      scheduledBy: req.hospital._id,
+    });
+
+    await Notification.create({
+      userId,
+      objective: `An appointment has been scheduled for you on ${new Date(date).toDateString()} by ${req.hospital.name}.`,
+      appointmentId: newAppointment._id,
+    });
+
+    // Also notify the hospital itself
+    await Notification.create({
+      hospitalId: req.hospital._id,
+      objective: `New appointment scheduled for donor on ${new Date(date).toDateString()}.`,
+      appointmentId: newAppointment._id,
+    });
+
+    res.status(201).json(newAppointment);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+};
+
+// @desc    Mark appointment as completed (donation confirmed)
+// @route   PATCH /api/hospitals/appointments/:id/complete
+exports.completeAppointment = async (req, res) => {
+  try {
+    const appointment = await Appointment.findOneAndUpdate(
+      { _id: req.params.id, scheduledBy: req.hospital._id },
+      { status: "Completed" },
+      { new: true },
+    );
+    if (!appointment)
+      return res.status(404).json({ message: "Appointment not found" });
+
+    // Update donor medical record — logs donation date, recalculates eligibility
+    await MedicalRecord.findOne({ userId: appointment.userId }).then(
+      async (record) => {
+        if (record) await record.recordBloodDonation();
+      },
+    );
+
+    // Mark donor unavailable for 56 days interval period
+    await User.findByIdAndUpdate(appointment.userId, { isAvailable: false });
+
+    await Notification.create({
+      userId: appointment.userId,
+      objective: `Your donation appointment on ${new Date(appointment.date).toDateString()} has been completed. Thank you!`,
+      appointmentId: appointment._id,
+    });
+
+    res.json(appointment);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+};
+
+// @desc    Reschedule appointment
+// @route   PATCH /api/hospitals/appointments/:id/reschedule
+exports.rescheduleAppointment = async (req, res) => {
+  try {
+    const { date } = req.body;
+    if (!date) return res.status(400).json({ message: "New date is required" });
+
+    const appointment = await Appointment.findOneAndUpdate(
+      { _id: req.params.id, scheduledBy: req.hospital._id },
+      { date, status: "Scheduled" },
+      { new: true },
+    );
+    if (!appointment)
+      return res.status(404).json({ message: "Appointment not found" });
+
+    await Notification.create({
+      userId: appointment.userId,
+      objective: `Your appointment has been rescheduled to ${new Date(date).toDateString()} by ${req.hospital.name}.`,
+      appointmentId: appointment._id,
+    });
+
+    res.json(appointment);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DONATION HISTORY
+// ─────────────────────────────────────────────────────────────────────────────
+
+// @desc    Get completed donation history for this hospital
+// @route   GET /api/hospitals/donations/history
+// @query   ?bloodType=A+  &from=2025-01-01  &to=2025-12-31
+exports.getDonationHistory = async (req, res) => {
+  try {
+    const { bloodType, from, to } = req.query;
+
+    const appointmentFilter = {
+      scheduledBy: req.hospital._id,
+      status: "Completed",
+    };
+
+    if (from || to) {
+      appointmentFilter.date = {};
+      if (from) appointmentFilter.date.$gte = new Date(from);
+      if (to) appointmentFilter.date.$lte = new Date(to);
+    }
+
+    const appointments = await Appointment.find(appointmentFilter)
+      .populate("userId", "firstName lastName email phone")
+      .sort({ date: -1 });
+
+    // Optionally filter by blood type via medical records
+    let result = appointments;
+    if (bloodType) {
+      const userIds = appointments.map((a) => a.userId?._id || a.userId);
+      const records = await MedicalRecord.find({
+        userId: { $in: userIds },
+        bloodType,
+      }).select("userId bloodType");
+
+      const matchingUserIds = new Set(records.map((r) => r.userId.toString()));
+      result = appointments.filter((a) => {
+        const uid = (a.userId?._id || a.userId).toString();
+        return matchingUserIds.has(uid);
+      });
+    }
+
+    res.json({ count: result.length, history: result });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BLOOD INVENTORY
+// ─────────────────────────────────────────────────────────────────────────────
+
+// @desc    Add a blood inventory entry
+// @route   POST /api/hospitals/inventory
+exports.addInventory = async (req, res) => {
+  try {
+    const entry = await BloodInventory.create({
+      ...req.body,
+      hospitalId: req.hospital._id,
+    });
+    res.status(201).json(entry);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+};
+
+// @desc    Get own blood inventory
+// @route   GET /api/hospitals/inventory
+exports.getInventory = async (req, res) => {
+  try {
+    const inventory = await BloodInventory.find({
+      hospitalId: req.hospital._id,
+    });
+    res.json(inventory);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Update a blood inventory entry
+// @route   PATCH /api/hospitals/inventory/:id
+exports.updateInventory = async (req, res) => {
+  try {
+    const entry = await BloodInventory.findOneAndUpdate(
+      { _id: req.params.id, hospitalId: req.hospital._id },
+      { ...req.body, lastUpdate: Date.now() },
+      { new: true, runValidators: true },
+    );
+    if (!entry)
+      return res.status(404).json({ message: "Inventory entry not found" });
+    res.json(entry);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// NOTIFICATIONS
+// ─────────────────────────────────────────────────────────────────────────────
+
+// @desc    Get hospital notifications
+// @route   GET /api/hospitals/notifications
+exports.getHospitalNotifications = async (req, res) => {
+  try {
+    const notifications = await Notification.find({
+      hospitalId: req.hospital._id,
+    })
+      .populate("appointmentId")
+      .populate("alertId")
+      .sort({ createdAt: -1 });
+    res.json(notifications);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Mark a hospital notification as read
+// @route   PATCH /api/hospitals/notifications/:id/read
+exports.markHospitalNotifRead = async (req, res) => {
+  try {
+    const notification = await Notification.findOne({
+      _id: req.params.id,
+      hospitalId: req.hospital._id,
+    });
+    if (!notification)
+      return res.status(404).json({ message: "Notification not found" });
+    await notification.markRead();
+    res.json(notification);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// EMERGENCY ALERT
+// ─────────────────────────────────────────────────────────────────────────────
+
+// @desc    Send Emergency Alert — broadcasts to all nearby users
+// @route   POST /api/hospitals/send-alert
+exports.sendAlert = async (req, res) => {
+  try {
+    const { requiredBags, location, bloodType, radiusKm = 20 } = req.body;
+
+    const newAlert = await EmergencyAlert.create({
+      hospitalId: req.hospital._id,
+      requiredBags,
+      location,
+      bloodType,
+      radiusKm,
+    });
+
+    // Find nearby users
+    let userQuery = { role: "User" };
+    if (location?.coordinates) {
+      userQuery.location = {
+        $near: {
+          $geometry: { type: "Point", coordinates: location.coordinates },
+          $maxDistance: radiusKm * 1000,
+        },
+      };
+    }
+
+    const nearbyUsers = await User.find(userQuery).select("_id fcmToken"); 
+
+    if (nearbyUsers.length > 0) {
+      const notifications = nearbyUsers.map((u) => ({
+        userId: u._id,
+        objective: `🚨 EMERGENCY: ${req.hospital.name} urgently needs ${bloodType} blood!`,
+        alertId: newAlert._id,
+      }));
+      
+      await Notification.insertMany(notifications);
+
+      nearbyUsers.forEach(user => {
+      
+        console.log(`--- [STEP] Sending Push Notification to User: ${user._id} ---`);
+      });
+      console.log(`✅ Successfully notified ${nearbyUsers.length} users in database.`);
+    }
+
+    res.status(201).json({ 
+      alert: newAlert, 
+      notifiedUsers: nearbyUsers.length 
+    });
+
+  } catch (error) {
+    console.error("Error in sendAlert:", error.message);
+    res.status(400).json({ message: error.message });
+  }
+}; 
+// ─────────────────────────────────────────────────────────────────────────────
+// DASHBOARD STATS
+// ─────────────────────────────────────────────────────────────────────────────
+
+// @desc    Get dashboard statistics for this hospital
+// @route   GET /api/hospitals/dashboard-stats
+exports.getDashboardStats = async (req, res) => {
+  try {
+    const hospitalId = req.hospital._id;
+
+    const [
+      totalDonationRequests,
+      pendingDonationRequests,
+      totalReceiveRequests,
+      pendingReceiveRequests,
+      urgentReceiveRequests,
+      completedAppointments,
+      scheduledAppointments,
+      lowInventory,
+      unreadNotifications,
+    ] = await Promise.all([
+      DonationRequest.countDocuments({ reviewedBy: hospitalId }),
+      DonationRequest.countDocuments({
+        reviewedBy: hospitalId,
+        status: "Pending",
+      }),
+      ReceiveRequest.countDocuments({ reviewedBy: hospitalId }),
+      ReceiveRequest.countDocuments({
+        reviewedBy: hospitalId,
+        status: "Pending",
+      }),
+      ReceiveRequest.countDocuments({
+        reviewedBy: hospitalId,
+        isUrgent: true,
+        status: { $in: ["Pending", "Matched"] },
+      }),
+      Appointment.countDocuments({
+        scheduledBy: hospitalId,
+        status: "Completed",
+      }),
+      Appointment.countDocuments({
+        scheduledBy: hospitalId,
+        status: "Scheduled",
+      }),
+      BloodInventory.find({
+        hospitalId,
+        $expr: { $lt: ["$availableBags", "$requiredBags"] },
+      }).select("bloodType availableBags requiredBags"),
+      Notification.countDocuments({ hospitalId, isRead: false }),
+    ]);
+
+    res.json({
+      requests: {
+        donation: {
+          total: totalDonationRequests,
+          pending: pendingDonationRequests,
+        },
+        receive: {
+          total: totalReceiveRequests,
+          pending: pendingReceiveRequests,
+          urgent: urgentReceiveRequests,
+        },
+      },
+      appointments: {
+        completed: completedAppointments,
+        scheduled: scheduledAppointments,
+      },
+      inventory: {
+        lowStockItems: lowInventory,
+        lowStockCount: lowInventory.length,
+      },
+      notifications: {
+        unread: unreadNotifications,
+      },
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// REPORTS
+// ─────────────────────────────────────────────────────────────────────────────
+
+// @desc    Generate Inventory Report
+// @route   GET /api/hospitals/inventory-report
+exports.generateInventoryReport = async (req, res) => {
+  try {
+    const inventory = await BloodInventory.find({
+      hospitalId: req.hospital._id,
+    });
+    const content = `Inventory Report for ${req.hospital.name}: ${JSON.stringify(inventory)}`;
+    const report = await Report.create({
+      content,
+      type: "Inventory",
+      hospitalId: req.hospital._id,
+    });
+    res.json(report);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};

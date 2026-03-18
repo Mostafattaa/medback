@@ -1,0 +1,95 @@
+const express = require("express");
+const cors = require("cors");
+const connectDB = require("./config/db");
+require("dotenv").config();
+const globalErrorHandler = require('./middleware/errorMiddleware');
+const helmet = require('helmet');
+const AppError = require('./utils/app.error');
+const rateLimit = require('express-rate-limit');
+
+const globalLimiter = rateLimit({
+  max: 100, 
+  windowMs: 60 * 60 * 1000, 
+  message: 'Too many requests from this IP, please try again in an hour!'
+});
+const authLimiter = rateLimit({
+  max: 5, 
+  windowMs: 15 * 60 * 1000, 
+  message: 'Too many password reset attempts, please try again after 15 minutes'
+});
+const app = express();
+
+
+// Connect to Database
+connectDB();
+
+// CORS Configuration
+const corsOptions = {
+  origin: function (origin, callback) {
+    // Allow requests with no origin (mobile apps, Postman, etc.)
+    if (!origin) return callback(null, true);
+    
+    const allowedOrigins = process.env.ALLOWED_ORIGINS 
+      ? process.env.ALLOWED_ORIGINS.split(',')
+      : ['http://localhost:3000', 'http://localhost:3001', 'http://localhost:5173'];
+    
+    if (allowedOrigins.indexOf(origin) !== -1 || process.env.NODE_ENV === 'development') {
+      callback(null, true);
+    } else {
+      callback(new Error('Not allowed by CORS'));
+    }
+  },
+  credentials: true, // Allow cookies and authorization headers
+  optionsSuccessStatus: 200,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+  exposedHeaders: ['Content-Range', 'X-Content-Range'],
+  maxAge: 86400 // 24 hours
+};
+
+app.use(cors(corsOptions));
+
+//limits 
+app.use('/api', globalLimiter);
+
+app.use('/api/users/forgot-password', authLimiter);
+app.use('/api/users/reset-password', authLimiter);
+
+// Middleware
+app.use(express.json());
+app.use(helmet());
+
+// Routes
+app.use("/api/users", require("./routes/user.routes"));
+app.use("/api/hospitals", require("./routes/hospital.routes"));
+app.use("/api/chatbot", require("./routes/chatbot.routes"));
+app.use("/api/blockchain", require("./routes/blockchain.routes"));
+app.use("/api/admin", require("./routes/admin.routes"));
+
+app.use("/api/appointments", require("./routes/hospital.routes"));
+
+app.get("/", (req, res) => {
+  res.send("Blood Donation API is running...");
+});
+
+//alert 
+app.use("/api/emergency-alerts",  require("./routes/hospital.routes"));
+
+app.use((req, res, next) => {
+  const err = new AppError(`Can't find ${req.originalUrl} on this server!`, 404);
+  next(err);
+});
+
+app.use(globalErrorHandler);
+
+const PORT = process.env.PORT || 5000;
+
+// Only start server if not in Vercel (Vercel handles this)
+if (process.env.VERCEL !== '1') {
+  app.listen(PORT, () => {
+    console.log(`Server running on port ${PORT}`);
+  });
+}
+
+// Export for Vercel
+module.exports = app;
