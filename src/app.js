@@ -86,7 +86,15 @@ app.use(express.json());
 app.use(helmet());
 
 // Swagger docs
-app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec, { explorer: true }));
+const swaggerUiOptions = {
+  explorer: true,
+  customCssUrl: "https://unpkg.com/swagger-ui-dist@5/swagger-ui.css",
+  customJs: [
+    "https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js",
+    "https://unpkg.com/swagger-ui-dist@5/swagger-ui-standalone-preset.js",
+  ],
+};
+app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec, swaggerUiOptions));
 app.get("/api-docs.json", (req, res) => res.json(swaggerSpec));
 
 // Routes
