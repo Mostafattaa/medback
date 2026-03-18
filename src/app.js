@@ -96,14 +96,7 @@ app.get("/", (req, res) => {
   res.json({
     message: "Blood Donation API is running...",
     version: "1.0.0",
-    baseUrl: process.env.API_BASE_URL || "http://localhost:5000",
-    endpoints: {
-      users: "/api/users",
-      hospitals: "/api/hospitals",
-      admin: "/api/admin",
-      blockchain: "/api/blockchain",
-      chatbot: "/api/chatbot"
-    }
+    baseUrl: process.env.API_BASE_URL 
   });
 });
 
