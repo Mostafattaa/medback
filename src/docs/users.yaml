@@ -1,0 +1,508 @@
+paths:
+  /api/user/register:
+    post:
+      tags: [Auth (User)]
+      summary: Register a new user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterUserRequest'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: User already exists or invalid data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/user/login:
+    post:
+      tags: [Auth (User)]
+      summary: Login user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Invalid credentials
+
+  /api/user/logout:
+    post:
+      tags: [Auth (User)]
+      summary: Logout (invalidates JWT)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Logged out successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+
+  /api/user/forgot-password:
+    post:
+      tags: [Auth (User)]
+      summary: Request OTP for password reset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+      responses:
+        '200':
+          description: OTP sent to email
+        '404':
+          description: User not found
+
+  /api/user/reset-password:
+    post:
+      tags: [Auth (User)]
+      summary: Reset password using OTP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, otp, newPassword]
+              properties:
+                email:
+                  type: string
+                  format: email
+                otp:
+                  type: string
+                  example: "1234"
+                newPassword:
+                  type: string
+                  format: password
+      responses:
+        '200':
+          description: Password updated successfully
+        '400':
+          description: Invalid or expired OTP
+
+  /api/user/me:
+    get:
+      tags: [User Profile]
+      summary: Get own profile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: User profile object
+        '404':
+          description: User not found
+
+  /api/user/profile:
+    put:
+      tags: [User Profile]
+      summary: Update own profile
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                firstName: { type: string }
+                lastName: { type: string }
+                phone: { type: string }
+                age: { type: number }
+                gender: { type: string, enum: [Male, Female] }
+                isAvailable: { type: boolean }
+                location:
+                  type: object
+                  properties:
+                    type: { type: string, default: Point }
+                    coordinates: { type: array, items: { type: number } }
+                    address: { type: string }
+      responses:
+        '200':
+          description: Updated user profile
+
+  /api/user/update-fcm-token:
+    patch:
+      tags: [User Profile]
+      summary: Update Firebase Cloud Messaging token
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fcmToken]
+              properties:
+                fcmToken: { type: string }
+      responses:
+        '200':
+          description: FCM token updated
+
+  /api/user/dashboard:
+    get:
+      tags: [User Dashboard]
+      summary: Get user dashboard statistics
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Dashboard stats including donations, appointments, eligibility
+
+  /api/user/make-request:
+    post:
+      tags: [Donation Requests]
+      summary: Create a donation request
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DonationRequestBody'
+      responses:
+        '201':
+          description: Donation request created
+        '400':
+          description: Validation error
+
+  /api/user/requests/donation/{id}/respond:
+    patch:
+      tags: [Donation Requests]
+      summary: Accept or reject a matched donation request (donor only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [response]
+              properties:
+                response:
+                  type: string
+                  enum: [accepted, rejected]
+      responses:
+        '200':
+          description: Response recorded
+        '400':
+          description: Invalid response or wrong status
+        '404':
+          description: Request not found
+
+  /api/user/receive-request:
+    post:
+      tags: [Receive Requests]
+      summary: Submit a receive (need blood) request
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReceiveRequestBody'
+      responses:
+        '201':
+          description: Receive request created
+
+  /api/user/my-requests:
+    get:
+      tags: [Donation Requests]
+      summary: Get own donation and/or receive requests
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: type
+          schema:
+            type: string
+            enum: [donation, receive]
+          description: Filter by request type (omit for both)
+      responses:
+        '200':
+          description: List of requests
+
+  /api/user/requests/{type}/{id}/cancel:
+    patch:
+      tags: [Donation Requests]
+      summary: Cancel own donation or receive request
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: type
+          required: true
+          schema: { type: string, enum: [donation, receive] }
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Request cancelled
+        '400':
+          description: Cannot cancel request in current status
+        '404':
+          description: Request not found
+
+  /api/user/donation-history:
+    get:
+      tags: [Donation History]
+      summary: Get own completed donation history
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of completed donation requests
+
+  /api/user/book-appointment:
+    post:
+      tags: [Appointments (User)]
+      summary: Book an appointment
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookAppointmentBody'
+      responses:
+        '201':
+          description: Appointment booked
+
+  /api/user/appointments:
+    get:
+      tags: [Appointments (User)]
+      summary: Get own appointments
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of appointments
+
+  /api/user/appointments/{id}/cancel:
+    patch:
+      tags: [Appointments (User)]
+      summary: Cancel own appointment
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Appointment cancelled
+        '404':
+          description: Appointment not found
+
+  /api/user/medical-record:
+    post:
+      tags: [Medical Record]
+      summary: Create medical record (onboarding)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MedicalRecordBody'
+      responses:
+        '201':
+          description: Medical record created
+        '400':
+          description: Record already exists
+    get:
+      tags: [Medical Record]
+      summary: Get own medical record
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Medical record
+        '404':
+          description: No medical record found
+    put:
+      tags: [Medical Record]
+      summary: Update own medical record
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MedicalRecordBody'
+      responses:
+        '200':
+          description: Updated medical record
+
+  /api/user/eligibility:
+    get:
+      tags: [Medical Record]
+      summary: Get blood and plasma eligibility status
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Eligibility status for blood and plasma donation
+        '404':
+          description: No medical record found
+
+  /api/user/compatibility:
+    get:
+      tags: [Medical Record]
+      summary: Get blood type compatibility chart
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Compatibility info (donate to / receive from)
+
+  /api/user/notifications:
+    get:
+      tags: [Notifications (User)]
+      summary: Get own notifications
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of notifications
+
+  /api/user/notifications/read-all:
+    patch:
+      tags: [Notifications (User)]
+      summary: Mark all notifications as read
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: All notifications marked as read
+
+  /api/user/notifications/{id}/read:
+    patch:
+      tags: [Notifications (User)]
+      summary: Mark a single notification as read
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Notification marked as read
+        '404':
+          description: Notification not found
+
+  /api/user/upload-report:
+    post:
+      tags: [File Uploads]
+      summary: Upload a medical report (PDF/image via Cloudinary)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                report:
+                  type: string
+                  format: binary
+                reportType:
+                  type: string
+                  example: Lab Result
+      responses:
+        '201':
+          description: Report uploaded
+        '400':
+          description: No file uploaded
+
+  /api/user/reports:
+    get:
+      tags: [File Uploads]
+      summary: Get own medical reports
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of medical reports
+
+  /api/user/reports/{id}:
+    delete:
+      tags: [File Uploads]
+      summary: Delete a medical report
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Report deleted
+        '404':
+          description: Report not found
+
+  /api/user/upload-avatar:
+    post:
+      tags: [File Uploads]
+      summary: Upload profile picture
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                avatar:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: Avatar updated
+        '400':
+          description: No file uploaded

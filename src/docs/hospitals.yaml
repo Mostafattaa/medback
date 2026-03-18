@@ -1,0 +1,438 @@
+paths:
+  /api/hospital/register:
+    post:
+      tags: [Auth (Hospital)]
+      summary: Register a new hospital
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterHospitalRequest'
+      responses:
+        '201':
+          description: Hospital registered
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hospital: { type: object }
+                  token: { type: string }
+        '400':
+          description: Validation error
+
+  /api/hospital/login:
+    post:
+      tags: [Auth (Hospital)]
+      summary: Login hospital
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+        '401':
+          description: Invalid credentials
+
+  /api/hospital/me:
+    get:
+      tags: [Hospital Profile]
+      summary: Get own hospital profile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Hospital profile
+        '404':
+          description: Hospital not found
+
+  /api/hospital/profile:
+    put:
+      tags: [Hospital Profile]
+      summary: Update own hospital profile
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                address: { type: string }
+                phone: { type: string }
+                hasBloodBank: { type: boolean }
+                staffRole: { type: string }
+                location:
+                  type: object
+                  properties:
+                    type: { type: string }
+                    coordinates: { type: array, items: { type: number } }
+                    address: { type: string }
+      responses:
+        '200':
+          description: Updated hospital profile
+
+  /api/hospital/dashboard-stats:
+    get:
+      tags: [Hospital Dashboard]
+      summary: Get hospital dashboard statistics
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Stats for requests, appointments, inventory, notifications
+
+  /api/hospital/requests:
+    get:
+      tags: [Hospital Requests]
+      summary: Get all incoming donation and receive requests
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: type
+          schema: { type: string, enum: [donation, receive] }
+        - in: query
+          name: status
+          schema: { type: string, example: Pending }
+        - in: query
+          name: bloodType
+          schema: { type: string, example: "O+" }
+        - in: query
+          name: isUrgent
+          schema: { type: boolean }
+      responses:
+        '200':
+          description: Donation and receive request lists with totals
+
+  /api/hospital/requests/{type}/{id}:
+    get:
+      tags: [Hospital Requests]
+      summary: Get full detail of a single request
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: type
+          required: true
+          schema: { type: string, enum: [donation, receive] }
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Request detail
+        '404':
+          description: Request not found
+
+  /api/hospital/review-request/{type}/{id}:
+    patch:
+      tags: [Hospital Requests]
+      summary: Approve or deny a donation/receive request
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: type
+          required: true
+          schema: { type: string, enum: [donation, receive] }
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [Approved, Denied]
+      responses:
+        '200':
+          description: Request reviewed
+        '404':
+          description: Request not found
+
+  /api/hospital/matched-donors:
+    get:
+      tags: [Donor Matching]
+      summary: Find eligible and blood-compatible donors
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: bloodType
+          required: true
+          schema: { type: string, example: "A+" }
+        - in: query
+          name: maxDistanceKm
+          schema: { type: number, default: 30 }
+        - in: query
+          name: lat
+          schema: { type: number, example: 30.06 }
+        - in: query
+          name: lng
+          schema: { type: number, example: 31.24 }
+      responses:
+        '200':
+          description: List of matched donors
+        '400':
+          description: bloodType is required
+
+  /api/hospital/requests/{type}/{id}/assign-donor:
+    patch:
+      tags: [Donor Matching]
+      summary: Assign a matched donor to a request
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: type
+          required: true
+          schema: { type: string, enum: [donation, receive] }
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [donorId]
+              properties:
+                donorId: { type: string }
+      responses:
+        '200':
+          description: Donor assigned
+        '404':
+          description: Request or donor not found
+
+  /api/hospital/users/{userId}/availability:
+    patch:
+      tags: [Donor Matching]
+      summary: Set donor availability (after donation)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: userId
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [isAvailable]
+              properties:
+                isAvailable: { type: boolean }
+      responses:
+        '200':
+          description: Availability updated
+        '404':
+          description: User not found
+
+  /api/hospital/schedule:
+    post:
+      tags: [Appointments (Hospital)]
+      summary: Schedule an appointment for a donor
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, date]
+              properties:
+                userId: { type: string }
+                date: { type: string, format: date-time }
+                notes: { type: string }
+      responses:
+        '201':
+          description: Appointment scheduled
+
+  /api/hospital/appointments/{id}/complete:
+    patch:
+      tags: [Appointments (Hospital)]
+      summary: Mark appointment as completed (donation confirmed)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Appointment completed
+        '404':
+          description: Appointment not found
+
+  /api/hospital/appointments/{id}/reschedule:
+    patch:
+      tags: [Appointments (Hospital)]
+      summary: Reschedule an appointment
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [date]
+              properties:
+                date: { type: string, format: date-time }
+      responses:
+        '200':
+          description: Appointment rescheduled
+        '404':
+          description: Appointment not found
+
+  /api/hospital/donations/history:
+    get:
+      tags: [Donation History]
+      summary: Get completed donation history for this hospital
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: bloodType
+          schema: { type: string }
+        - in: query
+          name: from
+          schema: { type: string, format: date }
+        - in: query
+          name: to
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: Donation history list
+
+  /api/hospital/inventory:
+    post:
+      tags: [Blood Inventory]
+      summary: Add a blood inventory entry
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryBody'
+      responses:
+        '201':
+          description: Inventory entry created
+    get:
+      tags: [Blood Inventory]
+      summary: Get own blood inventory
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of inventory entries
+
+  /api/hospital/inventory/{id}:
+    patch:
+      tags: [Blood Inventory]
+      summary: Update a blood inventory entry
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryBody'
+      responses:
+        '200':
+          description: Inventory entry updated
+        '404':
+          description: Entry not found
+
+  /api/hospital/inventory-report:
+    get:
+      tags: [Blood Inventory]
+      summary: Generate an inventory report
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Inventory report document
+
+  /api/hospital/send-alert:
+    post:
+      tags: [Emergency Alerts]
+      summary: Send an emergency blood alert to nearby users
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmergencyAlertBody'
+      responses:
+        '201':
+          description: Alert created and users notified
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  alert: { type: object }
+                  notifiedUsers: { type: number }
+
+  /api/hospital/notifications:
+    get:
+      tags: [Notifications (Hospital)]
+      summary: Get hospital notifications
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of hospital notifications
+
+  /api/hospital/notifications/{id}/read:
+    patch:
+      tags: [Notifications (Hospital)]
+      summary: Mark a hospital notification as read
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Notification marked as read
+        '404':
+          description: Notification not found

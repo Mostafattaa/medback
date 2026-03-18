@@ -1,0 +1,45 @@
+paths:
+  /api/blockchain/chain:
+    get:
+      tags: [Blockchain]
+      summary: Get the full blockchain
+      responses:
+        '200':
+          description: Full chain with length
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  length: { type: number }
+                  chain: { type: array, items: { type: object } }
+
+  /api/blockchain/verify:
+    get:
+      tags: [Blockchain]
+      summary: Verify blockchain integrity
+      responses:
+        '200':
+          description: Verification result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  valid: { type: boolean }
+                  message: { type: string }
+
+  /api/blockchain/block/{hash}:
+    get:
+      tags: [Blockchain]
+      summary: Get a specific block by hash
+      parameters:
+        - in: path
+          name: hash
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Block data
+        '404':
+          description: Block not found

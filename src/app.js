@@ -6,6 +6,8 @@ const globalErrorHandler = require('./middleware/errorMiddleware');
 const helmet = require('helmet');
 const AppError = require('./utils/app.error');
 const rateLimit = require('express-rate-limit');
+const swaggerUi = require("swagger-ui-express");
+const swaggerSpec = require("./config/swagger");
 
 // API Base URL: https://medbackk.vercel.app
 // Local: http://localhost:5000
@@ -83,14 +85,18 @@ app.use('/api/users/reset-password', authLimiter);
 app.use(express.json());
 app.use(helmet());
 
+// Swagger docs
+app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec, { explorer: true }));
+app.get("/api-docs.json", (req, res) => res.json(swaggerSpec));
+
 // Routes
-app.use("/api/users", require("./routes/user.routes"));
-app.use("/api/hospitals", require("./routes/hospital.routes"));
+app.use("/api/user", require("./routes/user.routes"));
+app.use("/api/hospital", require("./routes/hospital.routes"));
 app.use("/api/chatbot", require("./routes/chatbot.routes"));
 app.use("/api/blockchain", require("./routes/blockchain.routes"));
 app.use("/api/admin", require("./routes/admin.routes"));
 
-app.use("/api/appointments", require("./routes/hospital.routes"));
+app.use("/api/appointments", require("./routes/hospital.routes")); // kept as-is
 
 app.get("/", (req, res) => {
   res.json({

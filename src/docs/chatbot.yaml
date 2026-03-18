@@ -1,0 +1,25 @@
+paths:
+  /api/chatbot/analyze:
+    post:
+      tags: [Chatbot]
+      summary: Analyze a message with the AI clinical assistant
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatbotRequest'
+      responses:
+        '200':
+          description: AI recommendations (placeholder until model is integrated)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: object }
+                  recommendations: { type: string }
+        '400':
+          description: Bad request

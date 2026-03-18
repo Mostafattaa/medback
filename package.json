@@ -13,7 +13,13 @@
     "test": "echo \"Error: no test specified\" && exit 1",
     "vercel-build": "echo 'Building for Vercel...'"
   },
-  "keywords": ["blood-donation", "healthcare", "api", "express", "mongodb"],
+  "keywords": [
+    "blood-donation",
+    "healthcare",
+    "api",
+    "express",
+    "mongodb"
+  ],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
@@ -32,7 +38,9 @@
     "mongoose": "^9.0.2",
     "multer": "^2.1.1",
     "multer-storage-cloudinary": "^4.0.0",
-    "nodemailer": "^8.0.2"
+    "nodemailer": "^8.0.2",
+    "swagger-jsdoc": "^6.2.8",
+    "swagger-ui-express": "^5.0.1"
   },
   "devDependencies": {
     "nodemon": "^3.1.14"
