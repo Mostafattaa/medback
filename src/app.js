@@ -6,7 +6,6 @@ const globalErrorHandler = require('./middleware/errorMiddleware');
 const helmet = require('helmet');
 const AppError = require('./utils/app.error');
 const rateLimit = require('express-rate-limit');
-const swaggerUi = require("swagger-ui-express");
 const swaggerSpec = require("./config/swagger");
 
 // API Base URL: https://medbackk.vercel.app
@@ -95,16 +94,34 @@ app.use(helmet({
   },
 }));
 
-// Swagger docs
-const swaggerUiOptions = {
-  explorer: true,
-  customCssUrl: "https://unpkg.com/swagger-ui-dist@5/swagger-ui.css",
-  customJs: [
-    "https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js",
-    "https://unpkg.com/swagger-ui-dist@5/swagger-ui-standalone-preset.js",
-  ],
-};
-app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec, swaggerUiOptions));
+// Swagger docs — serve via CDN to avoid Vercel static asset routing issues
+app.get(["/api-docs", "/api-docs/"], (req, res) => {
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <title>MedBridge API Docs</title>
+  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css"/>
+</head>
+<body>
+  <div id="swagger-ui"></div>
+  <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+  <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-standalone-preset.js"></script>
+  <script>
+    window.onload = () => {
+      SwaggerUIBundle({
+        url: "/api-docs.json",
+        dom_id: "#swagger-ui",
+        presets: [SwaggerUIBundle.presets.apis, SwaggerUIStandalonePreset],
+        layout: "StandaloneLayout",
+      });
+    };
+  </script>
+</body>
+</html>`;
+  res.setHeader("Content-Type", "text/html");
+  res.send(html);
+});
 app.get("/api-docs.json", (req, res) => res.json(swaggerSpec));
 
 // Routes
