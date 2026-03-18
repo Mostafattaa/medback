@@ -103,6 +103,11 @@ app.get(["/api-docs", "/api-docs/"], (req, res) => {
   <meta charset="UTF-8"/>
   <title>MedBridge API Docs</title>
   <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css"/>
+  <style>
+    body { background: #1a1a1a; }
+    .swagger-ui { filter: invert(88%) hue-rotate(180deg); }
+    .swagger-ui .microlight, .swagger-ui img { filter: invert(100%) hue-rotate(180deg); }
+  </style>
 </head>
 <body>
   <div id="swagger-ui"></div>

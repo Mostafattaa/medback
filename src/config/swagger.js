@@ -1,4 +1,19 @@
 const swaggerJsdoc = require("swagger-jsdoc");
+const path = require("path");
+const fs = require("fs");
+const YAML = require("js-yaml");
+
+// Read all YAML docs explicitly (glob doesn't work reliably on Vercel)
+const docsDir = path.resolve(__dirname, "../docs");
+const yamlFiles = fs.readdirSync(docsDir).filter(f => f.endsWith(".yaml"));
+const allPaths = {};
+const allComponents = { schemas: {} };
+
+yamlFiles.forEach(file => {
+  const content = YAML.load(fs.readFileSync(path.join(docsDir, file), "utf8"));
+  if (content.paths) Object.assign(allPaths, content.paths);
+  if (content.components?.schemas) Object.assign(allComponents.schemas, content.components.schemas);
+});
 
 const options = {
   definition: {
@@ -19,6 +34,7 @@ const options = {
         description: "Local development",
       },
     ],
+    paths: allPaths,
     components: {
       securitySchemes: {
         bearerAuth: {
@@ -210,7 +226,6 @@ const options = {
       { name: "Chatbot", description: "AI clinical assistant" },
     ],
   },
-  apis: ["./src/docs/*.yaml"],
 };
 
-module.exports = swaggerJsdoc(options);
+module.exports = options.definition;
