@@ -22,17 +22,23 @@ const authLimiter = rateLimit({
 });
 const app = express();
 
-// Connect to Database (with connection reuse for serverless)
+// Database connection state (lazy initialization)
 let isConnected = false;
-const initDB = async () => {
-  if (!isConnected) {
-    await connectDB();
-    isConnected = true;
-  }
-};
 
-// Initialize DB connection
-initDB().catch(err => console.error('Database connection error:', err));
+// Middleware to ensure DB connection before handling requests
+app.use(async (req, res, next) => {
+  if (!isConnected) {
+    try {
+      await connectDB();
+      isConnected = true;
+      console.log('Database connected successfully');
+    } catch (error) {
+      console.error('Database connection failed:', error.message);
+      // Continue anyway - some endpoints might not need DB
+    }
+  }
+  next();
+});
 
 // CORS Configuration
 // Production URL: https://medbackk.vercel.app
@@ -98,6 +104,16 @@ app.get("/", (req, res) => {
       blockchain: "/api/blockchain",
       chatbot: "/api/chatbot"
     }
+  });
+});
+
+// Health check endpoint
+app.get("/health", (req, res) => {
+  res.json({
+    status: "ok",
+    timestamp: new Date().toISOString(),
+    uptime: process.uptime(),
+    environment: process.env.NODE_ENV || "development"
   });
 });
 

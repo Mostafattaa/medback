@@ -2,18 +2,36 @@ const fs = require("fs");
 const path = require("path");
 const nodemailer = require("nodemailer");
 const admin = require("firebase-admin");
-const serviceAccount = require("../config/firebase-service-account.json");
 
 // Initialize Firebase Admin SDK
 try {
   if (!admin.apps.length) {
-    admin.initializeApp({
-      credential: admin.credential.cert(serviceAccount),
-    });
-    console.log("Firebase Admin SDK initialized successfully.");
+    // Try to load from environment variable first (Vercel)
+    if (process.env.FIREBASE_SERVICE_ACCOUNT_BASE64) {
+      const serviceAccount = JSON.parse(
+        Buffer.from(process.env.FIREBASE_SERVICE_ACCOUNT_BASE64, 'base64').toString('utf8')
+      );
+      admin.initializeApp({
+        credential: admin.credential.cert(serviceAccount),
+      });
+      console.log("Firebase Admin SDK initialized from environment variable.");
+    } else {
+      // Fallback to file (local development)
+      try {
+        const serviceAccount = require("../config/firebase-service-account.json");
+        admin.initializeApp({
+          credential: admin.credential.cert(serviceAccount),
+        });
+        console.log("Firebase Admin SDK initialized from file.");
+      } catch (fileError) {
+        console.warn("Firebase service account file not found. Push notifications will not work.");
+        console.warn("To enable push notifications, add FIREBASE_SERVICE_ACCOUNT_BASE64 environment variable.");
+      }
+    }
   }
 } catch (error) {
   console.error("Firebase Admin SDK initialization error:", error);
+  console.warn("Push notifications will not be available.");
 }
 
 class NotificationService {
@@ -69,6 +87,13 @@ class NotificationService {
   //
   static async sendPushNotification(token, title, body, data = {}) {
     if (!token) return;
+    
+    // Check if Firebase is initialized
+    if (!admin.apps.length) {
+      console.warn("Firebase not initialized. Skipping push notification.");
+      return null;
+    }
+    
     try {
       const message = {
         notification: { title, body },
@@ -83,6 +108,7 @@ class NotificationService {
       return response;
     } catch (error) {
       console.error("Error sending push notification:", error);
+      return null;
     }
   }
 
@@ -92,6 +118,12 @@ class NotificationService {
   static async sendMulticastPushNotification(tokens, title, body, data = {}) {
     const validTokens = tokens.filter((t) => t && t.trim() !== "");
     if (validTokens.length === 0) return;
+
+    // Check if Firebase is initialized
+    if (!admin.apps.length) {
+      console.warn("Firebase not initialized. Skipping multicast push notification.");
+      return null;
+    }
 
     try {
       const message = {
@@ -107,6 +139,7 @@ class NotificationService {
       return response;
     } catch (error) {
       console.error("Error sending multicast push notification:", error);
+      return null;
     }
   }
 }
