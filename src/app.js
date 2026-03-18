@@ -94,7 +94,7 @@ app.use("/api/appointments", require("./routes/hospital.routes"));
 
 app.get("/", (req, res) => {
   res.json({
-    message: "Blood Donation API is running...",
+    message: "MedBridge API is running...",
     version: "1.0.0",
     baseUrl: process.env.API_BASE_URL 
   });
