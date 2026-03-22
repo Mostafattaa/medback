@@ -13,8 +13,28 @@ const EmergencyAlert = require("../models/emergency-alert.model");
 // @route   GET /api/admin/users
 exports.getAllUsers = async (req, res) => {
   try {
-    const users = await User.find().select("-password").sort({ createdAt: -1 });
-    res.json(users);
+    const page = parseInt(req.query.page) || 1;
+    const limit = parseInt(req.query.limit) || 10;
+    const skip = (page - 1) * limit;
+
+    const users = await User.find()
+      .select("-password")
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit);
+
+    const totalUsers = await User.countDocuments();
+
+    res.json({
+      status: 'success',
+      results: users.length,
+      pagination: {
+        totalItems: totalUsers,
+        totalPages: Math.ceil(totalUsers / limit),
+        currentPage: page
+      },
+      data: { users }
+    });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -59,10 +79,28 @@ exports.toggleUserBan = async (req, res) => {
 // @route   GET /api/admin/hospitals
 exports.getAllHospitals = async (req, res) => {
   try {
+    const page = parseInt(req.query.page) || 1;
+    const limit = parseInt(req.query.limit) || 10;
+    const skip = (page - 1) * limit;
+
     const hospitals = await Hospital.find()
       .select("-password")
-      .sort({ createdAt: -1 });
-    res.json(hospitals);
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit);
+
+    const totalHospitals = await Hospital.countDocuments();
+
+    res.json({
+      status: 'success',
+      results: hospitals.length,
+      pagination: {
+        totalItems: totalHospitals,
+        totalPages: Math.ceil(totalHospitals / limit),
+        currentPage: page
+      },
+      data: { hospitals }
+    });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -171,16 +209,32 @@ exports.getAllAlerts = async (req, res) => {
 // @route   GET /api/admin/appointments
 exports.getAllAppointments = async (req, res) => {
   try {
+    const page = parseInt(req.query.page) || 1;
+    const limit = parseInt(req.query.limit) || 10;
+    const skip = (page - 1) * limit;
+
     const appointments = await Appointment.find()
       .populate("userId", "firstName lastName email")
       .populate("scheduledBy", "name email")
-      .sort({ date: -1 });
-    res.json(appointments);
+      .sort({ date: -1 })
+      .skip(skip)
+      .limit(limit);
+
+    const totalAppointments = await Appointment.countDocuments();
+
+    res.json({
+      status: 'success',
+      pagination: {
+        totalItems: totalAppointments,
+        totalPages: Math.ceil(totalAppointments / limit),
+        currentPage: page
+      },
+      data: { appointments }
+    });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 };
-
 // ─────────────────────────────────────────────────────────────────────────────
 // DASHBOARD STATS
 // ─────────────────────────────────────────────────────────────────────────────
@@ -241,5 +295,36 @@ exports.getDashboardStats = async (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ message: error.message });
+  }
+};
+exports.getAllItems = async (req, res) => {
+  try {
+    
+    const page = parseInt(req.query.page) || 1;
+    const limit = parseInt(req.query.limit) || 10;
+    const skip = (page - 1) * limit;
+
+    
+    const items = await YourModel.find()
+      .skip(skip)
+      .limit(limit);
+
+    
+    const totalItems = await YourModel.countDocuments();
+    const totalPages = Math.ceil(totalItems / limit);
+
+    res.status(200).json({
+      status: 'success',
+      results: items.length,
+      pagination: {
+        totalItems,
+        totalPages,
+        currentPage: page,
+        itemsPerPage: limit
+      },
+      data: { items }
+    });
+  } catch (err) {
+    res.status(404).json({ status: 'fail', message: err.message });
   }
 };

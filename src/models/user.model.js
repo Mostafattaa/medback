@@ -14,20 +14,29 @@ const userSchema = new mongoose.Schema(
 
     
     otp: { type: String }, 
-    otpExpires: { type: Date }, 
+    otpExpires: { type: Date },
+     isVerified: { 
+  type: Boolean, 
+  default: false 
+   }, 
+    emailVerificationToken: { type: String },
+    emailVerificationExpires: { type: Date },
+
     // ------------------------------------------
 
     // GeoJSON location — enables $near queries for proximity matching & urgent broadcasts
     location: {
-      type: {
-        type: String,
-        enum: ["Point"],
-      },
-      coordinates: {
-        type: [Number], // [longitude, latitude]
-      },
-      address: { type: String }, // Human-readable (from Google Maps reverse geocode)
-    },
+  type: {
+    type: String,
+    enum: ["Point"],
+    default: "Point" 
+  },
+  coordinates: {
+    type: [Number],
+    default: [0, 0] 
+  },
+  address: { type: String, default: "" }
+},
 
     role: {
       type: String,

@@ -1,3 +1,4 @@
+require('dotenv').config({ path: './.env' });
 const express = require("express");
 const cors = require("cors");
 const connectDB = require("./config/db");
@@ -7,6 +8,7 @@ const helmet = require('helmet');
 const AppError = require('./utils/app.error');
 const rateLimit = require('express-rate-limit');
 const swaggerSpec = require("./config/swagger");
+const mongoose = require("mongoose")
 
 // API Base URL: https://medbackk.vercel.app
 // Local: http://localhost:5000
@@ -21,7 +23,28 @@ const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, 
   message: 'Too many password reset attempts, please try again after 15 minutes'
 });
+
 const app = express();
+
+//Sanitization
+app.use((req, res, next) => {
+  const sanitize = (obj) => {
+    if (obj instanceof Object) {
+      for (var key in obj) {
+        if (/^\$/.test(key)) {
+          delete obj[key];
+        } else {
+          sanitize(obj[key]);
+        }
+      }
+    }
+    return obj;
+  };
+  req.body = sanitize(req.body);
+  req.params = sanitize(req.params);
+
+  next();
+});
 
 // Database connection state (lazy initialization)
 let isConnected = false;
@@ -178,6 +201,8 @@ if (process.env.VERCEL !== '1') {
     console.log(`Server running on port ${PORT}`);
   });
 }
-
+mongoose.connect(process.env.MONGO_URI)
+  .then(() => console.log("✅ connected"))
+  .catch(err => console.log("❌ Connection failed:", err));
 // Export for Vercel
 module.exports = app;

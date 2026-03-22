@@ -24,36 +24,89 @@ const TokenBlocklist = require("../models/token-blocklist.model");
 
 // @desc    Register a new user
 // @route   POST /api/users/register
+const sendEmail = require("../utils/email.js"); 
 exports.registerUser = async (req, res) => {
-  const { firstName, lastName, email, password, role , phone } = req.body;
+  const { firstName, lastName, email, password, role, phone } = req.body;
   try {
     const userExists = await User.findOne({ email });
     if (userExists) {
       return res.status(400).json({ message: "User already exists" });
     }
+
     const encryptedPhone = encryptPhone(phone);
+
+    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    const otpExpires = Date.now() + 10 * 60 * 1000;
 
     const user = await User.create({
       firstName,
       lastName,
       email,
       password,
-      phone : encryptedPhone,
+      phone: encryptedPhone,
       role,
+      otp: otpCode,
+      otpExpires: otpExpires,
+      isVerified: false
     });
+
     if (user) {
-      res.status(201).json({
-        _id: user._id,
-        firstName: user.firstName,
-        lastName: user.lastName,
-        email: user.email,
-        phone: decryptPhone(user.phone),
-        role: user.role,
-        token: user.generateToken(),
-      });
-    } else {
-      res.status(400).json({ message: "Invalid user data" });
+      try {
+        await sendEmail({
+          email: user.email,
+          subject: 'Welcome to MedBridge - Verify Your Account 🩺',
+          template: 'otpEmail',
+          data: {
+            name: user.firstName,  // ✅ small
+            otp: otpCode           // ✅ small
+          },
+          message: `Your verification code is: ${otpCode}`
+        });
+
+        res.status(201).json({
+          status: "success",
+          message: "Registration successful! Please check your email for the verification code.",
+          email: user.email
+        });
+      } catch (emailError) {
+  await User.deleteOne({ email: user.email });
+  console.log("Email Failed, User Deleted. Error:", emailError.message);
+  console.log("Full Error:", emailError); 
+  return res.status(500).json({ 
+    message: "Error sending email, try again.",
+    error: emailError.message 
+  });
+}
     }
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+
+exports.verifyEmail = async (req, res) => {
+  try {
+    const { email, otp } = req.body;
+
+    const user = await User.findOne({
+      email,
+      otp,
+      otpExpires: { $gt: Date.now() }
+    });
+
+    if (!user) {
+      return res.status(400).json({ message: "Invalid or expired OTP code" });
+    }
+
+    user.isVerified = true;
+    user.otp = undefined;
+    user.otpExpires = undefined;
+    await user.save({ validateBeforeSave: false });
+
+    res.status(200).json({
+      status: "success",
+      message: "Email Verified Successfully! You can now login."
+    });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

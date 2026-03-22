@@ -15,7 +15,7 @@ const {
   login,
   logout,
   registerUser,
-  
+  verifyEmail,
 
   // Profile & Dashboard
   getProfile,
@@ -85,7 +85,8 @@ router.post("/logout", logout);
 router.get("/me", getProfile);
 router.put("/profile", updateProfile);
 router.patch("/update-fcm-token", updateFcmToken);
-
+//verify
+router.post('/verify-email', verifyEmail);
 
 // Dashboard summary
 router.get("/dashboard", getDashboardStats);
