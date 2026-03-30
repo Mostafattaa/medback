@@ -157,7 +157,7 @@ paths:
               properties:
                 status:
                   type: string
-                  enum: [Approved, Denied]
+                  enum: [Approved, Rejected, Matched, Completed, Cancelled]
       responses:
         '200':
           description: Request reviewed

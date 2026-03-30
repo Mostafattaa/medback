@@ -79,24 +79,34 @@ const options = {
         // ── Hospital ──────────────────────────────────────────────────────
         RegisterHospitalRequest: {
           type: "object",
-          required: ["name", "email", "password", "address", "phone"],
+          required: ["name", "email", "password", "address", "phone", "location"],
           properties: {
             name: { type: "string", example: "City General Hospital" },
             email: { type: "string", format: "email", example: "hospital@example.com" },
             password: { type: "string", format: "password" },
             address: { type: "string", example: "123 Main St" },
-            phone: { type: "string", example: "+1234567890" },
-            hasBloodBank: { type: "boolean", default: false },
+            phone: { type: "string", example: "01012345678" },
+            hasBloodBank: { type: "string", enum: ["Yes", "No"], default: "No" },
             staffRole: { type: "string", example: "Blood Bank Manager" },
+            location: {
+              type: "object",
+              required: ["type", "coordinates"],
+              properties: {
+                type: { type: "string", enum: ["Point"] },
+                coordinates: { type: "array", items: { type: "number" }, example: [31.24, 30.06] },
+              },
+            },
+            fcmToken: { type: "string" },
           },
         },
         // ── Donation Request ──────────────────────────────────────────────
         DonationRequestBody: {
           type: "object",
-          required: ["bloodType"],
+          required: ["bloodType", "date"],
           properties: {
             bloodType: { type: "string", enum: ["A+","A-","B+","B-","AB+","AB-","O+","O-"], example: "O+" },
-            notes: { type: "string" },
+            date: { type: "string", format: "date-time", example: "2026-04-15T10:00:00Z" },
+            isUrgent: { type: "boolean", default: false },
             location: {
               type: "object",
               properties: {
@@ -110,13 +120,14 @@ const options = {
         // ── Receive Request ───────────────────────────────────────────────
         ReceiveRequestBody: {
           type: "object",
-          required: ["bloodType"],
+          required: ["bloodType", "receivedDate", "location"],
           properties: {
             bloodType: { type: "string", enum: ["A+","A-","B+","B-","AB+","AB-","O+","O-"], example: "A+" },
+            receivedDate: { type: "string", format: "date-time", example: "2026-04-15T10:00:00Z" },
             isUrgent: { type: "boolean", default: false },
-            notes: { type: "string" },
             location: {
               type: "object",
+              required: ["type", "coordinates"],
               properties: {
                 type: { type: "string", default: "Point" },
                 coordinates: { type: "array", items: { type: "number" }, example: [31.24, 30.06] },
@@ -128,26 +139,31 @@ const options = {
         // ── Medical Record ────────────────────────────────────────────────
         MedicalRecordBody: {
           type: "object",
+          required: ["dateOfBirth", "gender", "weight", "bloodType"],
           properties: {
-            bloodType: { type: "string", enum: ["A+","A-","B+","B-","AB+","AB-","O+","O-"] },
-            weight: { type: "number", example: 70 },
-            height: { type: "number", example: 175 },
-            age: { type: "number", example: 28 },
-            hasDiabetes: { type: "boolean" },
-            hasHeartDisease: { type: "boolean" },
-            hasHIV: { type: "boolean" },
-            hasHepatitis: { type: "boolean" },
-            lastDonationDate: { type: "string", format: "date" },
+            dateOfBirth: { type: "string", format: "date", example: "1995-06-15" },
+            gender: { type: "string", enum: ["Male", "Female"] },
+            weight: { type: "number", example: 70, description: "kg" },
+            height: { type: "number", example: 175, description: "cm" },
+            bloodType: { type: "string", enum: ["O-","O+","A-","A+","B-","B+","AB-","AB+"] },
+            hemoglobin: { type: "number", example: 14.5, description: "g/dL" },
+            proteinLevel: { type: "number", example: 7.2, description: "g/dL — required for plasma eligibility" },
+            bloodPressureSystolic: { type: "number", example: 120, description: "mmHg" },
+            bloodPressureDiastolic: { type: "number", example: 80, description: "mmHg" },
+            pulse: { type: "number", example: 72, description: "bpm" },
+            temperature: { type: "number", example: 36.8, description: "°C" },
+            chronicDiseases: { type: "string", example: "None", description: "Free text" },
+            lastBloodDonationDate: { type: "string", format: "date", nullable: true },
+            lastPlasmaDonationDate: { type: "string", format: "date", nullable: true },
           },
         },
         // ── Appointment ───────────────────────────────────────────────────
         BookAppointmentBody: {
           type: "object",
-          required: ["hospitalId", "date"],
+          required: ["date"],
           properties: {
-            hospitalId: { type: "string" },
-            date: { type: "string", format: "date-time" },
-            notes: { type: "string" },
+            date: { type: "string", format: "date-time", example: "2026-04-20T09:00:00Z" },
+            notes: { type: "string", example: "Morning slot preferred" },
           },
         },
         // ── Inventory ─────────────────────────────────────────────────────

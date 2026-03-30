@@ -57,6 +57,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/MessageResponse'
 
+  /api/user/verify-email:
+    post:
+      tags: [Auth (User)]
+      summary: Verify email with OTP after registration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, otp]
+              properties:
+                email:
+                  type: string
+                  format: email
+                otp:
+                  type: string
+                  example: "123456"
+      responses:
+        '200':
+          description: Email verified successfully
+        '400':
+          description: Invalid or expired OTP
+
   /api/user/forgot-password:
     post:
       tags: [Auth (User)]
