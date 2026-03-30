@@ -11,5 +11,11 @@
       "src": "/(.*)",
       "dest": "api/index.js"
     }
+  ],
+  "crons": [
+    {
+      "path": "/api/cron/reset-plasma-counter",
+      "schedule": "0 0 1 1 *"
+    }
   ]
 }

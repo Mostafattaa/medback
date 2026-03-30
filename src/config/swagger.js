@@ -164,6 +164,7 @@ const options = {
           properties: {
             date: { type: "string", format: "date-time", example: "2026-04-20T09:00:00Z" },
             notes: { type: "string", example: "Morning slot preferred" },
+            hospitalId: { type: "string", description: "Optional — links appointment to a specific hospital" },
           },
         },
         // ── Inventory ─────────────────────────────────────────────────────

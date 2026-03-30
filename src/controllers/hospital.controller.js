@@ -10,6 +10,7 @@ const MedicalRecord = require("../models/medical-record.model");
 const User = require("../models/user.model");
 const blockchainService = require("../blockchain/blockchainService");
 const { getBloodReceiveFrom } = require("../utils/compatibility");
+const NotificationService = require("../services/notification.service");
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AUTH
@@ -33,12 +34,16 @@ exports.loginHospital = async (req, res) => {
   try {
     const { email, password } = req.body;
     const hospital = await Hospital.findOne({ email });
-    if (hospital && (await hospital.matchPassword(password))) {
-      const token = hospital.generateToken();
-      res.json({ hospital, token });
-    } else {
-      res.status(401).json({ message: "Invalid email or password" });
+    if (!hospital || !(await hospital.matchPassword(password))) {
+      return res.status(401).json({ message: "Invalid email or password" });
     }
+    if (!hospital.isVerified) {
+      return res.status(403).json({
+        message: "Your hospital account is pending admin verification. You will be notified once approved.",
+      });
+    }
+    const token = hospital.generateToken();
+    res.json({ hospital, token });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -688,14 +693,23 @@ exports.sendAlert = async (req, res) => {
         objective: `🚨 EMERGENCY: ${req.hospital.name} urgently needs ${bloodType} blood!`,
         alertId: newAlert._id,
       }));
-      
       await Notification.insertMany(notifications);
 
-      nearbyUsers.forEach(user => {
-      
-        console.log(`--- [STEP] Sending Push Notification to User: ${user._id} ---`);
-      });
-      console.log(`✅ Successfully notified ${nearbyUsers.length} users in database.`);
+      // Send Firebase push notifications to all nearby users with FCM tokens
+      const fcmTokens = nearbyUsers
+        .map((u) => u.fcmToken)
+        .filter((t) => t && t.trim() !== "");
+
+      if (fcmTokens.length > 0) {
+        await NotificationService.sendMulticastPushNotification(
+          fcmTokens,
+          "🚨 Emergency Blood Alert!",
+          `${req.hospital.name} urgently needs ${bloodType} blood. Please check the app.`,
+          { alertId: newAlert._id.toString() },
+        );
+      }
+
+      console.log(`✅ Notified ${nearbyUsers.length} users (${fcmTokens.length} push notifications sent).`);
     }
 
     res.status(201).json({ 
@@ -799,13 +813,31 @@ exports.generateInventoryReport = async (req, res) => {
     const inventory = await BloodInventory.find({
       hospitalId: req.hospital._id,
     });
-    const content = `Inventory Report for ${req.hospital.name}: ${JSON.stringify(inventory)}`;
+
+    const summary = inventory.map((item) => ({
+      bloodType: item.bloodType,
+      availableBags: item.availableBags,
+      requiredBags: item.requiredBags,
+      status: item.availableBags >= item.requiredBags ? "Sufficient" : "Low Stock",
+    }));
+
     const report = await Report.create({
-      content,
+      content: JSON.stringify({
+        hospitalName: req.hospital.name,
+        generatedAt: new Date().toISOString(),
+        totalBloodTypes: inventory.length,
+        lowStockCount: summary.filter((i) => i.status === "Low Stock").length,
+        inventory: summary,
+      }),
       type: "Inventory",
       hospitalId: req.hospital._id,
     });
-    res.json(report);
+
+    // Return parsed content for easy frontend consumption
+    res.json({
+      ...report.toObject(),
+      content: JSON.parse(report.content),
+    });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

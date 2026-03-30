@@ -182,6 +182,27 @@ app.get("/health", (req, res) => {
   });
 });
 
+// Cron endpoint — reset plasmaDonationsThisYear every Jan 1
+// Called by Vercel Cron (configure in vercel.json) or any external scheduler
+app.post("/api/cron/reset-plasma-counter", async (req, res) => {
+  // Simple secret check to prevent unauthorized calls
+  const secret = req.headers["x-cron-secret"];
+  if (secret !== process.env.CRON_SECRET) {
+    return res.status(401).json({ message: "Unauthorized" });
+  }
+  try {
+    const MedicalRecord = require("./models/medical-record.model");
+    const result = await MedicalRecord.updateMany(
+      { plasmaDonationsThisYear: { $gt: 0 } },
+      { $set: { plasmaDonationsThisYear: 0 } }
+    );
+    console.log(`[CRON] Plasma counter reset for ${result.modifiedCount} records.`);
+    res.json({ message: "Plasma donation counters reset.", updated: result.modifiedCount });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
 //alert 
 app.use("/api/emergency-alerts",  require("./routes/hospital.routes"));
 

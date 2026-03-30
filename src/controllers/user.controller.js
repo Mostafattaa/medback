@@ -1,5 +1,4 @@
 const User = require("../models/user.model");
-const nodemailer = require('nodemailer');
 const crypto = require('crypto');
 const DonationRequest = require("../models/donation-request.model");
 const ReceiveRequest = require("../models/receive-request.model");
@@ -601,6 +600,9 @@ exports.bookAppointment = async (req, res) => {
     const newAppointment = await Appointment.create({
       ...req.body,
       userId: req.user._id,
+      // scheduledBy is optional here — hospital can also schedule on their side
+      // If user provides hospitalId in body it maps to scheduledBy
+      ...(req.body.hospitalId && { scheduledBy: req.body.hospitalId }),
     });
     res.status(201).json(newAppointment);
   } catch (error) {
