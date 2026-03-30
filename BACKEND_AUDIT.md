@@ -48,6 +48,7 @@ Client (Flutter / Web)
   ├── Body Sanitization (custom $ key stripper)
   ├── Lazy DB Connection (MongoDB via Mongoose)
   ├── Routes → Controllers → Models
+  ├── Cron Endpoint (/api/cron/reset-plasma-counter — Jan 1 via Vercel Cron)
   ├── Blockchain (in-process, file-persisted to /tmp on Vercel)
   ├── Firebase Admin SDK (push notifications)
   ├── Cloudinary (file uploads)
@@ -146,6 +147,7 @@ src/
 | `ALLOWED_ORIGINS` | optional | Comma-separated CORS origins |
 | `NODE_ENV` | optional | `development` enables stack traces in errors |
 | `PORT` | optional | Server port (default: 5000) |
+| `CRON_SECRET` | ✅ | Secret header value for the plasma reset cron endpoint |
 | `VERCEL` | auto | Set to `1` by Vercel — controls blockchain file path + server start |
 
 ---
@@ -246,7 +248,7 @@ isAdmin → req.user.role === "Admin"
 
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| POST | `/book-appointment` | User | Book an appointment (date + optional notes). |
+| POST | `/book-appointment` | User | Book an appointment (date + optional notes + optional hospitalId). If `hospitalId` is provided it is stored as `scheduledBy` linking the appointment to that hospital. |
 | GET | `/appointments` | Protected | Get own appointments, populated with scheduling hospital. |
 | PATCH | `/appointments/:id/cancel` | Protected | Cancel own appointment. |
 
@@ -288,7 +290,7 @@ isAdmin → req.user.role === "Admin"
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
 | POST | `/register` | Public | Register hospital. Requires `location` GeoJSON. `isVerified` defaults to `false` — admin must verify. |
-| POST | `/login` | Public | Login hospital. Returns JWT with `role: "Hospital"`. |
+| POST | `/login` | Public | Login hospital. Returns JWT with `role: "Hospital"`. Blocked with 403 if `isVerified: false` (admin must verify first). |
 
 ### Profile
 
@@ -340,13 +342,13 @@ isAdmin → req.user.role === "Admin"
 | POST | `/inventory` | Hospital | Add blood inventory entry (bloodType, availableBags, requiredBags). |
 | GET | `/inventory` | Hospital | Get own inventory. |
 | PATCH | `/inventory/:id` | Hospital | Update inventory entry. |
-| GET | `/inventory-report` | Hospital | Generate and save an inventory report document. |
+| GET | `/inventory-report` | Hospital | Generate and save a structured inventory report. Returns parsed JSON with hospitalName, generatedAt, totalBloodTypes, lowStockCount, and per-item status. |
 
 ### Emergency Alerts
 
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| POST | `/send-alert` | Hospital | Create emergency alert. Finds all users within `radiusKm` (default 20km) via `$near`. Creates in-app notifications for all nearby users. |
+| POST | `/send-alert` | Hospital | Create emergency alert. Finds all users within `radiusKm` (default 20km) via `$near`. Creates in-app notifications and sends Firebase multicast push notifications to all nearby users with FCM tokens. |
 
 ### Notifications
 
@@ -557,7 +559,8 @@ Dashboard low-stock detection: `availableBags < requiredBags` via `$expr`.
 **Broadcast Logic:**
 - Finds all `User` documents within `radiusKm` using `$near`
 - Creates in-app `Notification` for each nearby user
-- Push notifications via Firebase are logged but not yet sent (FCM loop present, multicast call pending integration)
+- Sends Firebase multicast push notification to all nearby users with valid FCM tokens
+- Response includes `notifiedUsers` count
 
 ---
 
@@ -742,16 +745,16 @@ On report delete, the file is removed from Cloudinary before the DB record is de
 
 ## 21. Known Limitations & TODOs
 
-| # | Issue | Severity | Notes |
-|---|---|---|---|
-| 1 | Blockchain is ephemeral on Vercel | Medium | Chain resets on cold start. Needs DB-backed persistence for production. |
-| 2 | Chatbot AI not integrated | Low | Placeholder response. Controller is ready for AI API call. |
-| 3 | Emergency alert push notifications incomplete | Low | In-app notifications work. Firebase multicast loop is present but not called in `sendAlert`. |
-| 4 | Hospital login has no `isVerified` check | Low | Unverified hospitals can log in and use the API. Consider adding the same guard as user login. |
-| 5 | `plasmaDonationsThisYear` not auto-reset | Low | Counter resets only when `recordPlasmaDonation()` is called in a new year. A cron job on Jan 1 would be cleaner. |
-| 6 | No refresh token mechanism | Low | JWT is 30d, no refresh. Acceptable for MVP. |
-| 7 | `book-appointment` (user) has no hospital reference | Low | User books without specifying a hospital. Hospital then schedules via their own endpoint. Flow is functional but slightly disconnected. |
-| 8 | `report.model.js` content field is plain string | Low | Inventory report stores JSON as a string. Could be structured. |
+| # | Issue | Severity | Status | Notes |
+|---|---|---|---|---|
+| 1 | Blockchain is ephemeral on Vercel | Medium | Open | Chain resets on cold start. Needs DB-backed persistence for production. |
+| 2 | Chatbot AI not integrated | Low | Open | Placeholder response. Controller is ready — drop in OpenAI/Gemini/custom API call. |
+| 3 | Emergency alert push notifications | Low | ✅ Fixed | Firebase multicast now called in `sendAlert`. In-app + push both work. |
+| 4 | Hospital login `isVerified` check | Low | ✅ Fixed | Unverified hospitals now get 403 on login until admin verifies them. |
+| 5 | `plasmaDonationsThisYear` auto-reset | Low | ✅ Fixed | Cron endpoint `POST /api/cron/reset-plasma-counter` added. Scheduled in `vercel.json` for Jan 1 midnight. Requires `CRON_SECRET` env var. |
+| 6 | No refresh token mechanism | Low | Open | JWT is 30d, no silent refresh. Acceptable for MVP — redirect to login on 401. |
+| 7 | `book-appointment` hospital reference | Low | ✅ Fixed | User can now pass optional `hospitalId` in body — stored as `scheduledBy`. |
+| 8 | Inventory report plain string content | Low | ✅ Fixed | Report now stores and returns structured JSON (hospitalName, generatedAt, per-item status). |
 
 ---
 
