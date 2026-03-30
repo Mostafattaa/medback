@@ -73,7 +73,21 @@ const options = {
             lastName: { type: "string" },
             email: { type: "string" },
             role: { type: "string" },
-            token: { type: "string" },
+            accessToken: { type: "string", description: "Short-lived access token (15 minutes)" },
+            refreshToken: { type: "string", description: "Long-lived refresh token (30 days)" },
+          },
+        },
+        RefreshTokenRequest: {
+          type: "object",
+          required: ["refreshToken"],
+          properties: {
+            refreshToken: { type: "string", description: "Valid refresh token obtained from login" },
+          },
+        },
+        RefreshTokenResponse: {
+          type: "object",
+          properties: {
+            accessToken: { type: "string", description: "New short-lived access token (15 minutes)" },
           },
         },
         // ── Hospital ──────────────────────────────────────────────────────

@@ -30,6 +30,7 @@ const hospitalSchema = new mongoose.Schema(
     // Admin moderation
     isVerified: { type: Boolean, default: false }, // Admin must verify before hospital can operate
     fcmToken: { type: String }, // Firebase Cloud Messaging token for push notifications
+    refreshToken: { type: String }, // Refresh token for token refresh mechanism
   },
   { timestamps: true },
 );
@@ -57,8 +58,16 @@ hospitalSchema.methods.matchPassword = async function (enteredPassword) {
   return await bcrypt.compare(enteredPassword, this.password);
 };
 
+// Generate short-lived access token (15 minutes)
 hospitalSchema.methods.generateToken = function () {
   return jwt.sign({ id: this._id, role: "Hospital" }, process.env.JWT_SECRET, {
+    expiresIn: "15m",
+  });
+};
+
+// Generate long-lived refresh token (30 days)
+hospitalSchema.methods.generateRefreshToken = function () {
+  return jwt.sign({ id: this._id, type: "refresh" }, process.env.JWT_SECRET, {
     expiresIn: "30d",
   });
 };

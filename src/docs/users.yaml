@@ -46,7 +46,7 @@ paths:
   /api/user/logout:
     post:
       tags: [Auth (User)]
-      summary: Logout (invalidates JWT)
+      summary: Logout (invalidates JWT and clears refresh token)
       security:
         - bearerAuth: []
       responses:
@@ -56,6 +56,28 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MessageResponse'
+
+  /api/user/refresh-token:
+    post:
+      tags: [Auth (User)]
+      summary: Refresh access token using refresh token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
+      responses:
+        '200':
+          description: New access token generated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefreshTokenResponse'
+        '400':
+          description: Refresh token is required
+        '401':
+          description: Invalid or expired refresh token
 
   /api/user/verify-email:
     post:

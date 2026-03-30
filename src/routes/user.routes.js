@@ -16,6 +16,7 @@ const {
   logout,
   registerUser,
   verifyEmail,
+  refreshToken,
 
   // Profile & Dashboard
   getProfile,
@@ -70,6 +71,7 @@ const {
 router.post("/login", login);
 //router.post("/register", registerUser);
 router.post('/register', validate(registerSchema), registerUser);
+router.post('/refresh-token', refreshToken);
 
 //forget passwword
 router.post("/forgot-password", validate(forgotPasswordSchema), forgotPassword);

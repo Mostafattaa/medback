@@ -8,6 +8,8 @@ const {
   // Auth
   registerHospital,
   loginHospital,
+  logoutHospital,
+  refreshHospitalToken,
 
   // Profile
   getHospitalProfile,
@@ -65,9 +67,14 @@ router.post(
   loginHospital
 );
 
+router.post('/refresh-token', refreshHospitalToken);
+
 // ─── Protected (Hospital only) ───────────────────────────────────────────────
 router.use(protect);
 router.use(isHospital);
+
+// Auth
+router.post("/logout", logoutHospital);
 
 // Profile
 router.get("/me", getHospitalProfile);

@@ -155,10 +155,21 @@ src/
 ## 4. Authentication & Security
 
 ### JWT Flow
-- Tokens are signed with `JWT_SECRET`, expire in **30 days**
-- Payload: `{ id, role }` — role is `"User"`, `"Admin"`, or `"Hospital"`
-- On logout, token is stored in `TokenBlocklist` (MongoDB TTL index auto-deletes after 30d)
+- **Access tokens** are signed with `JWT_SECRET`, expire in **15 minutes**
+- **Refresh tokens** are signed with `JWT_SECRET`, expire in **30 days**
+- Access token payload: `{ id, role }` — role is `"User"`, `"Admin"`, or `"Hospital"`
+- Refresh token payload: `{ id, type: "refresh" }`
+- On logout, access token is stored in `TokenBlocklist` (MongoDB TTL index auto-deletes after 30d) and refresh token is cleared from database
 - Every protected request checks the blocklist before decoding
+- Refresh tokens are stored in the User/Hospital document and validated on refresh
+
+### Token Refresh Flow
+1. User logs in → receives both `accessToken` (15m) and `refreshToken` (30d)
+2. Frontend stores both tokens securely
+3. When access token expires (401), frontend calls `/refresh-token` with refresh token
+4. Backend validates refresh token against stored value in database
+5. Backend issues new access token (15m)
+6. Frontend continues with new access token
 
 ### Middleware Chain
 ```
@@ -199,8 +210,9 @@ isAdmin → req.user.role === "Admin"
 |---|---|---|---|
 | POST | `/register` | Public | Register new user. Sends 6-digit OTP to email. User is created with `isVerified: false`. |
 | POST | `/verify-email` | Protected | Verify email with OTP. Sets `isVerified: true`. |
-| POST | `/login` | Public | Login. Returns JWT. Checks `isVerified` and `isBanned` before issuing token. |
-| POST | `/logout` | Protected | Adds token to blocklist. Token is immediately invalid. |
+| POST | `/login` | Public | Login. Returns `accessToken` (15m) and `refreshToken` (30d). Checks `isVerified` and `isBanned` before issuing tokens. |
+| POST | `/logout` | Protected | Adds access token to blocklist and clears refresh token from database. Both tokens are immediately invalid. |
+| POST | `/refresh-token` | Public | Refresh access token using refresh token. Returns new `accessToken` (15m). Validates refresh token against stored value. |
 | POST | `/forgot-password` | Public | Sends 4-digit OTP (SHA-256 hashed in DB) to email for password reset. |
 | POST | `/reset-password` | Public | Validates hashed OTP, updates password. |
 
@@ -290,7 +302,9 @@ isAdmin → req.user.role === "Admin"
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
 | POST | `/register` | Public | Register hospital. Requires `location` GeoJSON. `isVerified` defaults to `false` — admin must verify. |
-| POST | `/login` | Public | Login hospital. Returns JWT with `role: "Hospital"`. Blocked with 403 if `isVerified: false` (admin must verify first). |
+| POST | `/login` | Public | Login hospital. Returns `accessToken` (15m) and `refreshToken` (30d) with `role: "Hospital"`. Blocked with 403 if `isVerified: false` (admin must verify first). |
+| POST | `/logout` | Hospital | Adds access token to blocklist and clears refresh token from database. Both tokens are immediately invalid. |
+| POST | `/refresh-token` | Public | Refresh access token using refresh token. Returns new `accessToken` (15m). Validates refresh token against stored value. |
 
 ### Profile
 
@@ -752,7 +766,7 @@ On report delete, the file is removed from Cloudinary before the DB record is de
 | 3 | Emergency alert push notifications | Low | ✅ Fixed | Firebase multicast now called in `sendAlert`. In-app + push both work. |
 | 4 | Hospital login `isVerified` check | Low | ✅ Fixed | Unverified hospitals now get 403 on login until admin verifies them. |
 | 5 | `plasmaDonationsThisYear` auto-reset | Low | ✅ Fixed | Cron endpoint `POST /api/cron/reset-plasma-counter` added. Scheduled in `vercel.json` for Jan 1 midnight. Requires `CRON_SECRET` env var. |
-| 6 | No refresh token mechanism | Low | Open | JWT is 30d, no silent refresh. Acceptable for MVP — redirect to login on 401. |
+| 6 | No refresh token mechanism | Low | ✅ Fixed | Implemented refresh token mechanism. Access tokens expire in 15 minutes, refresh tokens in 30 days. Refresh endpoint available at `/refresh-token` for both users and hospitals. |
 | 7 | `book-appointment` hospital reference | Low | ✅ Fixed | User can now pass optional `hospitalId` in body — stored as `scheduledBy`. |
 | 8 | Inventory report plain string content | Low | ✅ Fixed | Report now stores and returns structured JSON (hospitalName, generatedAt, per-item status). |
 

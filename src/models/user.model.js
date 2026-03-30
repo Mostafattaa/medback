@@ -50,6 +50,7 @@ const userSchema = new mongoose.Schema(
     profilePicturePublicId: { type: String }, // Cloudinary public_id for deletion
     isBanned: { type: Boolean, default: false }, // Admin soft-ban
     fcmToken: { type: String }, // Firebase Cloud Messaging token for push notifications
+    refreshToken: { type: String }, // Refresh token for token refresh mechanism
   },
   { timestamps: true },
 );
@@ -78,9 +79,16 @@ userSchema.methods.matchPassword = async function (enteredPassword) {
   return await bcrypt.compare(enteredPassword, this.password);
 };
 
-// Generate JWT token
+// Generate short-lived access token (15 minutes)
 userSchema.methods.generateToken = function () {
   return jwt.sign({ id: this._id, role: this.role }, process.env.JWT_SECRET, {
+    expiresIn: "15m",
+  });
+};
+
+// Generate long-lived refresh token (30 days)
+userSchema.methods.generateRefreshToken = function () {
+  return jwt.sign({ id: this._id, type: "refresh" }, process.env.JWT_SECRET, {
     expiresIn: "30d",
   });
 };

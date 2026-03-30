@@ -42,8 +42,85 @@ exports.loginHospital = async (req, res) => {
         message: "Your hospital account is pending admin verification. You will be notified once approved.",
       });
     }
-    const token = hospital.generateToken();
-    res.json({ hospital, token });
+
+    // Generate both access and refresh tokens
+    const accessToken = hospital.generateToken();
+    const refreshToken = hospital.generateRefreshToken();
+
+    // Save refresh token to database
+    hospital.refreshToken = refreshToken;
+    await hospital.save({ validateBeforeSave: false });
+
+    res.json({ 
+      hospital, 
+      accessToken,
+      refreshToken,
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Logout hospital
+// @route   POST /api/hospitals/logout
+// @access  Protected
+const TokenBlocklist = require("../models/token-blocklist.model");
+exports.logoutHospital = async (req, res) => {
+  try {
+    const token = req.headers.authorization.split(" ")[1];
+    await TokenBlocklist.create({ token });
+
+    // Clear refresh token from database
+    await Hospital.findByIdAndUpdate(req.hospital._id, { refreshToken: null });
+
+    res.json({ message: "Logged out successfully" });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Refresh Access Token
+// @route   POST /api/hospitals/refresh-token
+// @access  Public (requires valid refresh token in body)
+const jwt = require("jsonwebtoken");
+exports.refreshHospitalToken = async (req, res) => {
+  try {
+    const { refreshToken } = req.body;
+
+    if (!refreshToken) {
+      return res.status(400).json({ message: "Refresh token is required" });
+    }
+
+    // Verify refresh token
+    let decoded;
+    try {
+      decoded = jwt.verify(refreshToken, process.env.JWT_SECRET);
+    } catch (err) {
+      return res.status(401).json({ message: "Invalid or expired refresh token" });
+    }
+
+    // Check if token type is refresh
+    if (decoded.type !== "refresh") {
+      return res.status(401).json({ message: "Invalid token type" });
+    }
+
+    // Find hospital and verify refresh token matches
+    const hospital = await Hospital.findById(decoded.id);
+    if (!hospital || hospital.refreshToken !== refreshToken) {
+      return res.status(401).json({ message: "Invalid refresh token" });
+    }
+
+    // Check if hospital is still verified
+    if (!hospital.isVerified) {
+      return res.status(403).json({ message: "Hospital account not verified" });
+    }
+
+    // Generate new access token
+    const newAccessToken = hospital.generateToken();
+
+    res.json({
+      accessToken: newAccessToken,
+    });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

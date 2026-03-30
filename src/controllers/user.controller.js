@@ -126,13 +126,23 @@ exports.login = async (req, res) => {
     if (user.isBanned) {
       return res.status(403).json({ message: "Your account has been suspended. Contact support." });
     }
+
+    // Generate both access and refresh tokens
+    const accessToken = user.generateToken();
+    const refreshToken = user.generateRefreshToken();
+
+    // Save refresh token to database
+    user.refreshToken = refreshToken;
+    await user.save({ validateBeforeSave: false });
+
     res.json({
       _id: user._id,
       firstName: user.firstName,
       lastName: user.lastName,
       email: user.email,
       role: user.role,
-      token: user.generateToken(),
+      accessToken,
+      refreshToken,
     });
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -146,7 +156,61 @@ exports.logout = async (req, res) => {
   try {
     const token = req.headers.authorization.split(" ")[1];
     await TokenBlocklist.create({ token });
+
+    // Clear refresh token from database
+    await User.findByIdAndUpdate(req.user._id, { refreshToken: null });
+
     res.json({ message: "Logged out successfully" });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Refresh Access Token
+// @route   POST /api/users/refresh-token
+// @access  Public (requires valid refresh token in body)
+const jwt = require("jsonwebtoken");
+exports.refreshToken = async (req, res) => {
+  try {
+    const { refreshToken } = req.body;
+
+    if (!refreshToken) {
+      return res.status(400).json({ message: "Refresh token is required" });
+    }
+
+    // Verify refresh token
+    let decoded;
+    try {
+      decoded = jwt.verify(refreshToken, process.env.JWT_SECRET);
+    } catch (err) {
+      return res.status(401).json({ message: "Invalid or expired refresh token" });
+    }
+
+    // Check if token type is refresh
+    if (decoded.type !== "refresh") {
+      return res.status(401).json({ message: "Invalid token type" });
+    }
+
+    // Find user and verify refresh token matches
+    const user = await User.findById(decoded.id);
+    if (!user || user.refreshToken !== refreshToken) {
+      return res.status(401).json({ message: "Invalid refresh token" });
+    }
+
+    // Check if user is still verified and not banned
+    if (!user.isVerified) {
+      return res.status(403).json({ message: "Account not verified" });
+    }
+    if (user.isBanned) {
+      return res.status(403).json({ message: "Account has been suspended" });
+    }
+
+    // Generate new access token
+    const newAccessToken = user.generateToken();
+
+    res.json({
+      accessToken: newAccessToken,
+    });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
