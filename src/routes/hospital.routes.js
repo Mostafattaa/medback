@@ -108,42 +108,7 @@ router.patch("/inventory/:id", updateInventory);
 // Reports & Alerts
 router.get("/inventory-report", generateInventoryReport);
 
-const NotificationService = require("../services/notification.service"); 
 router.post("/send-alert", sendAlert);
-
-exports.sendAlert = async (req, res) => {
-  try {
-  
-    const alert = await EmergencyAlert.create(req.body);
-
-    console.log("--- [STEP 1] Alert saved in Database! ---");
-
-    
-    const dummyToken = "dummy_token_for_testing"; 
-    
-    console.log("--- [STEP 2] Attempting to send Push Notification... ---");
-    
-    await NotificationService.sendPushNotification(
-      dummyToken,
-      "🚨 Alert",
-      ` needed blood ${alert.bloodType} in ${alert.location.address}`
-    );
-
-    // 3. الرد على Postman
-    res.status(201).json({
-      status: "success",
-      message: "Alert created and notification triggered!",
-      data: alert
-    });
-
-  } catch (error) {
-    console.error("Error in sendAlert:", error);
-    res.status(400).json({
-      status: "fail",
-      message: error.message
-    });
-  }
-};
 
 // Notifications
 router.get("/notifications", getHospitalNotifications);

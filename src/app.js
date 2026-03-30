@@ -8,7 +8,6 @@ const helmet = require('helmet');
 const AppError = require('./utils/app.error');
 const rateLimit = require('express-rate-limit');
 const swaggerSpec = require("./config/swagger");
-const mongoose = require("mongoose")
 
 // API Base URL: https://medbackk.vercel.app
 // Local: http://localhost:5000
@@ -201,8 +200,6 @@ if (process.env.VERCEL !== '1') {
     console.log(`Server running on port ${PORT}`);
   });
 }
-mongoose.connect(process.env.MONGO_URI)
-  .then(() => console.log("✅ connected"))
-  .catch(err => console.log("❌ Connection failed:", err));
+
 // Export for Vercel
 module.exports = app;

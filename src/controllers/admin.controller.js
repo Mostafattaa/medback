@@ -297,34 +297,3 @@ exports.getDashboardStats = async (req, res) => {
     res.status(500).json({ message: error.message });
   }
 };
-exports.getAllItems = async (req, res) => {
-  try {
-    
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 10;
-    const skip = (page - 1) * limit;
-
-    
-    const items = await YourModel.find()
-      .skip(skip)
-      .limit(limit);
-
-    
-    const totalItems = await YourModel.countDocuments();
-    const totalPages = Math.ceil(totalItems / limit);
-
-    res.status(200).json({
-      status: 'success',
-      results: items.length,
-      pagination: {
-        totalItems,
-        totalPages,
-        currentPage: page,
-        itemsPerPage: limit
-      },
-      data: { items }
-    });
-  } catch (err) {
-    res.status(404).json({ status: 'fail', message: err.message });
-  }
-};
