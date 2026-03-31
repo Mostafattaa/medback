@@ -1,5 +1,5 @@
 # MedBridge Backend Audit
-**Date:** March 30, 2026  
+**Date:** March 31, 2026  
 **Base URL (Production):** `https://medbackk.vercel.app`  
 **Swagger Docs:** `https://medbackk.vercel.app/api-docs`  
 **Stack:** Node.js · Express 5 · MongoDB (Mongoose) · Vercel Serverless
@@ -301,7 +301,7 @@ isAdmin → req.user.role === "Admin"
 
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| POST | `/register` | Public | Register hospital. Requires `location` GeoJSON. `isVerified` defaults to `false` — admin must verify. |
+| POST | `/register` | Public | Register hospital. Requires `location` GeoJSON. `isVerified` defaults to `false` — admin must verify. No tokens issued on registration. |
 | POST | `/login` | Public | Login hospital. Returns `accessToken` (15m) and `refreshToken` (30d) with `role: "Hospital"`. Blocked with 403 if `isVerified: false` (admin must verify first). |
 | POST | `/logout` | Hospital | Adds access token to blocklist and clears refresh token from database. Both tokens are immediately invalid. |
 | POST | `/refresh-token` | Public | Refresh access token using refresh token. Returns new `accessToken` (15m). Validates refresh token against stored value. |
