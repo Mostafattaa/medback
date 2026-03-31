@@ -21,8 +21,11 @@ const NotificationService = require("../services/notification.service");
 exports.registerHospital = async (req, res) => {
   try {
     const hospital = await Hospital.create(req.body);
-    const token = hospital.generateToken();
-    res.status(201).json({ hospital, token });
+    // Hospital is unverified on registration — no tokens issued yet
+    res.status(201).json({
+      message: "Hospital registered successfully. Awaiting admin verification.",
+      hospital,
+    });
   } catch (error) {
     res.status(400).json({ message: error.message });
   }

@@ -11,21 +11,21 @@ paths:
               $ref: '#/components/schemas/RegisterHospitalRequest'
       responses:
         '201':
-          description: Hospital registered
+          description: Hospital registered. Awaiting admin verification before login is allowed.
           content:
             application/json:
               schema:
                 type: object
                 properties:
+                  message: { type: string }
                   hospital: { type: object }
-                  token: { type: string }
         '400':
           description: Validation error
 
   /api/hospital/login:
     post:
       tags: [Auth (Hospital)]
-      summary: Login hospital
+      summary: Login hospital (must be verified by admin first)
       requestBody:
         required: true
         content:
@@ -35,8 +35,18 @@ paths:
       responses:
         '200':
           description: Login successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hospital: { type: object }
+                  accessToken: { type: string, description: "Short-lived access token (15 minutes)" }
+                  refreshToken: { type: string, description: "Long-lived refresh token (30 days)" }
         '401':
           description: Invalid credentials
+        '403':
+          description: Hospital not yet verified by admin
 
   /api/hospital/logout:
     post:

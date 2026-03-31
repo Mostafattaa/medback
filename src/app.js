@@ -1,8 +1,7 @@
-require('dotenv').config({ path: './.env' });
+require('dotenv').config();
 const express = require("express");
 const cors = require("cors");
 const connectDB = require("./config/db");
-require("dotenv").config();
 const globalErrorHandler = require('./middleware/errorMiddleware');
 const helmet = require('helmet');
 const AppError = require('./utils/app.error');
@@ -162,8 +161,6 @@ app.use("/api/chatbot", require("./routes/chatbot.routes"));
 app.use("/api/blockchain", require("./routes/blockchain.routes"));
 app.use("/api/admin", require("./routes/admin.routes"));
 
-app.use("/api/appointments", require("./routes/hospital.routes")); // kept as-is
-
 app.get("/", (req, res) => {
   res.json({
     message: "MedBridge API is running...",
@@ -204,7 +201,7 @@ app.post("/api/cron/reset-plasma-counter", async (req, res) => {
 });
 
 //alert 
-app.use("/api/emergency-alerts",  require("./routes/hospital.routes"));
+// (emergency alerts are handled under /api/hospital/send-alert)
 
 app.use((req, res, next) => {
   const err = new AppError(`Can't find ${req.originalUrl} on this server!`, 404);
