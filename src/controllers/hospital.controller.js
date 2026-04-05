@@ -607,6 +607,19 @@ exports.rescheduleAppointment = async (req, res) => {
 // DONATION HISTORY
 // ─────────────────────────────────────────────────────────────────────────────
 
+// @desc    Get all appointments for this hospital
+// @route   GET /api/hospitals/appointments
+exports.getHospitalAppointments = async (req, res) => {
+  try {
+    const appointments = await Appointment.find({ scheduledBy: req.hospital._id })
+      .populate("userId", "firstName lastName email phone")
+      .sort({ date: -1 });
+    res.json(appointments);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 // @desc    Get completed donation history for this hospital
 // @route   GET /api/hospitals/donations/history
 // @query   ?bloodType=A+  &from=2025-01-01  &to=2025-12-31
@@ -789,7 +802,7 @@ exports.sendAlert = async (req, res) => {
         );
       }
 
-      console.log(`✅ Notified ${nearbyUsers.length} users (${fcmTokens.length} push notifications sent).`);
+      console.log(`Notified ${nearbyUsers.length} users (${fcmTokens.length} push notifications sent).`);
     }
 
     res.status(201).json({ 

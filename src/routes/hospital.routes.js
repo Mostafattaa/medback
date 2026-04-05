@@ -29,6 +29,7 @@ const {
   scheduleAppointment,
   completeAppointment,
   rescheduleAppointment,
+  getHospitalAppointments,
 
   // Donation history
   getDonationHistory,
@@ -96,6 +97,7 @@ router.patch("/requests/:type/:id/assign-donor", assignDonor);
 router.patch("/users/:userId/availability", setUserAvailability);
 
 // Appointments
+router.get("/appointments", getHospitalAppointments);
 router.post(
   '/schedule',
   validate(appointmentValidation.scheduleAppointment), 

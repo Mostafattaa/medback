@@ -77,6 +77,33 @@ router.post('/refresh-token', refreshToken);
 router.post("/forgot-password", validate(forgotPasswordSchema), forgotPassword);
 router.post("/reset-password", validate(resetPasswordSchema), resetPassword);
 
+// Public blood board — urgent/pending receive requests visible to all logged-in users
+const ReceiveRequest = require("../models/receive-request.model");
+const { decryptPhone } = require("../utils/encryption");
+router.get("/blood-board", protect, async (req, res) => {
+  try {
+    const requests = await ReceiveRequest.find({
+      status: { $in: ["Pending", "Matched"] },
+    })
+      .populate("userId", "firstName lastName email phone")
+      .sort({ isUrgent: -1, createdAt: -1 })
+      .limit(50);
+
+    // Decrypt phone numbers before sending
+    const result = requests.map(r => {
+      const obj = r.toObject();
+      if (obj.userId?.phone) {
+        try { obj.userId.phone = decryptPhone(obj.userId.phone) } catch {}
+      }
+      return obj;
+    });
+
+    res.json(result);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
 // ─── Protected (authenticated user) ──────────────────────────────────────────
 router.use(protect);
 

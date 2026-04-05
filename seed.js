@@ -48,8 +48,7 @@ const seedData = async () => {
     const hospitalData = [
       {
         name: "Dar Al-Foaud Hospital",
-        address:
-          "26th of July Corridor, First 6th of October, Giza Governorate 12568",
+        address: "26th of July Corridor, First 6th of October, Giza Governorate 12568",
         email: "info@darelfoaud.com",
         password: "password123",
         phone: "01111111111",
@@ -59,7 +58,6 @@ const seedData = async () => {
         fcmToken: "dummy_hospital_fcm_token_1",
         location: {
           type: "Point",
-          // [longitude, latitude] for Dar Al-Fouad 6th October
           coordinates: [30.9575, 29.9922],
         },
       },
@@ -75,7 +73,6 @@ const seedData = async () => {
         fcmToken: "dummy_hospital_fcm_token_2",
         location: {
           type: "Point",
-          // [longitude, latitude] for Al Salam Maadi
           coordinates: [31.2588, 29.9678],
         },
       },
@@ -87,7 +84,7 @@ const seedData = async () => {
     }
     console.log("Sample Hospitals seeded");
 
-    // 2. Create Sample Users
+    // 2. Create Sample Users (all isVerified: true so they can log in)
     console.log("Seeding Users...");
     const userData = [
       {
@@ -100,10 +97,11 @@ const seedData = async () => {
         age: 30,
         gender: "Male",
         isBanned: false,
+        isVerified: true,
         profilePicture: "https://res.cloudinary.com/dummy/admin.jpg",
         location: {
           type: "Point",
-          coordinates: [31.2357, 30.0444], // Downtown Cairo
+          coordinates: [31.2357, 30.0444],
         },
       },
       {
@@ -117,11 +115,12 @@ const seedData = async () => {
         gender: "Male",
         isAvailable: true,
         isBanned: false,
+        isVerified: true,
         fcmToken: "dummy_fcm_token_mostafa",
         profilePicture: "https://res.cloudinary.com/dummy/mostafa.jpg",
         location: {
           type: "Point",
-          coordinates: [30.958, 29.993], // Very close to Dar Al Fouad (for testing matching)
+          coordinates: [30.958, 29.993],
         },
       },
       {
@@ -135,11 +134,12 @@ const seedData = async () => {
         gender: "Male",
         isAvailable: true,
         isBanned: false,
+        isVerified: true,
         fcmToken: "dummy_fcm_token_ahmed",
         profilePicture: "https://res.cloudinary.com/dummy/ahmed.jpg",
         location: {
           type: "Point",
-          coordinates: [31.259, 29.968], // Very close to Al Salam
+          coordinates: [31.259, 29.968],
         },
       },
     ];
@@ -156,14 +156,12 @@ const seedData = async () => {
       {
         analyzeResults: "Initial health assessment based on user input",
         results: "Low risk factor identified for general health",
-        recommendations:
-          "Ensure 3 liters of water intake daily and maintain consistent sleep patterns.",
+        recommendations: "Ensure 3 liters of water intake daily and maintain consistent sleep patterns.",
       },
       {
         analyzeResults: "Post-donation recovery screening",
         results: "Vitals within normal range, slight iron deficiency likely",
-        recommendations:
-          "Focus on iron-rich foods like spinach and red meat for the next 48 hours.",
+        recommendations: "Focus on iron-rich foods like spinach and red meat for the next 48 hours.",
       },
     ];
     const chatbots = [];
@@ -205,7 +203,7 @@ const seedData = async () => {
         location: { type: "Point", coordinates: [30.9575, 29.9922] },
         bloodType: "A+",
         status: "Pending",
-        reviewedBy: hospitals[0]._id, // Reviewed by Dar Al-Fouad
+        reviewedBy: hospitals[0]._id,
         blockchainTxHash: "0xdummyhash123",
         blockIndex: 12345,
       },
@@ -215,7 +213,7 @@ const seedData = async () => {
         location: { type: "Point", coordinates: [31.2588, 29.9678] },
         bloodType: "O-",
         status: "Approved",
-        reviewedBy: hospitals[1]._id, // Reviewed by Al Salam
+        reviewedBy: hospitals[1]._id,
         blockchainTxHash: "0xdummyhash456",
         blockIndex: 12346,
       },
@@ -230,14 +228,14 @@ const seedData = async () => {
     const appointmentData = [
       {
         userId: users[1]._id,
-        date: new Date(Date.now() + 86400000), // Tomorrow
+        date: new Date(Date.now() + 86400000),
         notes: "Full medical screening before initial donation.",
         status: "Scheduled",
         scheduledBy: hospitals[0]._id,
       },
       {
         userId: users[2]._id,
-        date: new Date(Date.now() + 172800000), // Day after tomorrow
+        date: new Date(Date.now() + 172800000),
         notes: "Routine plasma donation. Patient has donated before.",
         status: "Scheduled",
         scheduledBy: hospitals[1]._id,
@@ -256,33 +254,29 @@ const seedData = async () => {
       {
         userId: users[1]._id,
         bloodType: "A+",
-        unitsNeeded: 3,
-        reason: "Surgery",
-        status: "Pending",
-        receivedDate: "2026-03-10",
         isUrgent: true,
+        receivedDate: new Date("2026-03-10"),
+        status: "Pending",
         blockchainTxHash: "0xdummyhash789",
         blockIndex: 12347,
         location: {
           type: "Point",
-          // Right at Dar Al-Fouad
           coordinates: [30.9575, 29.9922],
+          address: "Dar Al-Fouad, 6th October",
         },
       },
       {
-        hospitalId: hospitals[1]._id, // A hospital needs blood
+        hospitalId: hospitals[1]._id,
         bloodType: "O-",
-        unitsNeeded: 5,
-        reason: "Emergency Accident",
-        status: "Matched",
-        receivedDate: "2026-03-05",
         isUrgent: true,
+        receivedDate: new Date("2026-03-05"),
+        status: "Matched",
         blockchainTxHash: "0xdummyhash012",
         blockIndex: 12348,
         location: {
           type: "Point",
-          // Right at Al Salam
           coordinates: [31.2588, 29.9678],
+          address: "Al-Salam Hospital, Maadi",
         },
       },
     ];
@@ -298,13 +292,25 @@ const seedData = async () => {
         hospitalId: hospitals[0]._id,
         bloodType: "A+",
         requiredBags: 10,
-        location: { type: "Point", coordinates: [30.9575, 29.9922] }, // Dar Al-Fouad
+        radiusKm: 20,
+        status: "Active",
+        location: {
+          type: "Point",
+          coordinates: [30.9575, 29.9922],
+          address: "Dar Al-Fouad, 6th October",
+        },
       },
       {
         hospitalId: hospitals[1]._id,
         bloodType: "O-",
         requiredBags: 5,
-        location: { type: "Point", coordinates: [31.2588, 29.9678] }, // Al Salam
+        radiusKm: 20,
+        status: "Active",
+        location: {
+          type: "Point",
+          coordinates: [31.2588, 29.9678],
+          address: "Al-Salam Hospital, Maadi",
+        },
       },
     ];
     const alerts = [];
@@ -319,7 +325,7 @@ const seedData = async () => {
     const medicalRecordData = [
       {
         userId: users[1]._id,
-        dateOfBirth: new Date("2004-01-01"), // age 22
+        dateOfBirth: new Date("2004-01-01"),
         gender: "Male",
         weight: 75,
         height: 180,
@@ -332,13 +338,12 @@ const seedData = async () => {
         temperature: 36.6,
         chronicDiseases: "None",
         lastBloodDonationDate: new Date("2025-10-01"),
-        isEligibleForBlood: true, // Mocked fields based on actual calculation middleware
-        isEligibleForPlasma: true,
-        allowedPlasmaVolumeML: 750,
+        plasmaDonationsThisYear: 0,
+        permanentlyDeferred: false,
       },
       {
         userId: users[2]._id,
-        dateOfBirth: new Date("2001-01-01"), // age 25
+        dateOfBirth: new Date("2001-01-01"),
         gender: "Male",
         weight: 80,
         height: 175,
@@ -351,13 +356,13 @@ const seedData = async () => {
         temperature: 36.5,
         chronicDiseases: "None",
         lastBloodDonationDate: new Date("2025-09-15"),
-        isEligibleForBlood: true,
-        isEligibleForPlasma: true,
-        allowedPlasmaVolumeML: 750,
+        plasmaDonationsThisYear: 0,
+        permanentlyDeferred: false,
       },
     ];
     for (const data of medicalRecordData) {
-      await MedicalRecord.create(data);
+      const r = new MedicalRecord(data);
+      await r.save(); // use save() so pre-save eligibility hook fires
     }
     console.log("Sample MedicalRecords seeded");
 
@@ -384,7 +389,7 @@ const seedData = async () => {
     }
     console.log("Sample Messages seeded");
 
-    // 11. Create Sample Medical Reports (Cloudinary uploads mock)
+    // 11. Create Sample Medical Reports
     console.log("Seeding MedicalReports...");
     const medicalReportData = [
       {
@@ -414,14 +419,12 @@ const seedData = async () => {
     const reportData = [
       {
         type: "General",
-        content:
-          "Detailed blood donation statistics for the Q4 2025 period showing increased participation.",
+        content: "Detailed blood donation statistics for the Q4 2025 period showing increased participation.",
         hospitalId: hospitals[0]._id,
       },
       {
         type: "Inventory",
-        content:
-          "Weekly inventory audit showing high demand for O- negative blood types.",
+        content: "Weekly inventory audit showing high demand for O- negative blood types.",
         hospitalId: hospitals[1]._id,
       },
     ];
@@ -442,8 +445,7 @@ const seedData = async () => {
       },
       {
         userId: users[2]._id,
-        objective:
-          "Urgent: Emergency blood shortage reported at Al-Salam Hospital.",
+        objective: "Urgent: Emergency blood shortage reported at Al-Salam Hospital.",
         appointmentId: appointments[1]._id,
         alertId: alerts[1]._id,
         isRead: true,
@@ -454,9 +456,14 @@ const seedData = async () => {
     }
     console.log("Sample Notifications seeded");
 
-    console.log(
-      "Seeding complete. All 13 collections have been auto-incremented and seeded with multiple examples containing the latest model updates.",
-    );
+    console.log("\n✅ Seeding complete!");
+    console.log("─────────────────────────────────────────");
+    console.log("Admin login:    admin@gmail.com   / 123@Admin");
+    console.log("User login:     mostafa@gmail.com / password123");
+    console.log("User login:     ahmed@gmail.com   / password123");
+    console.log("Hospital login: info@darelfoaud.com / password123");
+    console.log("Hospital login: info@alsalam.com    / password123");
+    console.log("─────────────────────────────────────────");
     process.exit(0);
   } catch (error) {
     console.error("Error during seeding process:");
