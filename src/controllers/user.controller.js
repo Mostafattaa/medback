@@ -28,9 +28,37 @@ exports.registerUser = async (req, res) => {
   const { firstName, lastName, email, password, role, phone } = req.body;
   try {
     const userExists = await User.findOne({ email });
-    if (userExists) {
-      return res.status(400).json({ message: "User already exists" });
-    }
+if (userExists) {
+  if (userExists.isVerified) {
+    return res.status(400).json({ message: "User already exists" });
+  }
+
+  // موجود بس مش متحقق → ابعتله OTP جديد
+  const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+  const otpExpires = Date.now() + 10 * 60 * 1000;
+
+  userExists.otp = otpCode;
+  userExists.otpExpires = otpExpires;
+  await userExists.save({ validateBeforeSave: false });
+
+  try {
+    await sendEmail({
+      email: userExists.email,
+      subject: 'Welcome to MedBridge - Verify Your Account 🩺',
+      template: 'otpEmail',
+      data: { name: userExists.firstName, otp: otpCode },
+      message: `Your verification code is: ${otpCode}`
+    });
+
+    return res.status(200).json({
+      status: "success",
+      message: "Account not verified yet. A new OTP has been sent to your email.",
+      email: userExists.email
+    });
+  } catch (emailError) {
+    return res.status(500).json({ message: "Error sending email, try again." });
+  }
+}
 
     const encryptedPhone = encryptPhone(phone);
 
@@ -299,12 +327,15 @@ exports.forgotPassword = async (req, res, next) => {
         await user.save({ validateBeforeSave: false });
 
         
-        await NotificationService.sendEmail(
-            user.email, 
-            "Your Password Reset Code", 
-            "otpEmail", 
-            { name: user.name, otp: otpCode } 
-        );
+        await sendEmail({
+    email: user.email,
+    subject: "Your Password Reset Code",
+    template: "otpEmail",
+    data: { 
+        name: user.firstName, 
+        otp: otpCode 
+    }
+});
 
         res.status(200).json({ message: "OTP sent to your email!" });
 

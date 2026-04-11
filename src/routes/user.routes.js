@@ -71,6 +71,7 @@ const {
 router.post("/login", login);
 //router.post("/register", registerUser);
 router.post('/register', validate(registerSchema), registerUser);
+router.post('/verify-email', verifyEmail); 
 router.post('/refresh-token', refreshToken);
 
 //forget passwword

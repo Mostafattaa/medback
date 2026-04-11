@@ -3,23 +3,21 @@ const fs = require('fs');
 const path = require('path');
 
 const sendEmail = async (options) => {
+  // 1) إعداد الـ Transporter
   const transporter = nodemailer.createTransport({
-    host: "sandbox.smtp.mailtrap.io",
-    port: 587,
+    service: 'gmail',
     auth: {
-      user: process.env.MAILTRAP_USER,
-      pass: process.env.MAILTRAP_PASS
-    }
+      user: process.env.EMAIL_USER,
+      pass: process.env.EMAIL_PASS,
+    },
   });
 
   let htmlContent;
+
+  // 2) منطق الـ Template
   if (options.template) {
-   
     const templatePath = path.join(process.cwd(), 'src', 'views', 'emails', `${options.template}.html`);
     
-   
-    console.log("Looking for email template at:", templatePath);
-
     try {
       if (fs.existsSync(templatePath)) {
         htmlContent = fs.readFileSync(templatePath, 'utf8');
@@ -37,15 +35,20 @@ const sendEmail = async (options) => {
     }
   }
 
+  // 3) خيارات الإيميل
   const mailOptions = {
-    from: '"MedBridge System" <no-reply@medbridge.com>',
+    from: `"MedBridge Team" <${process.env.EMAIL_USER}>`,
     to: options.email,
     subject: options.subject,
     text: options.message,
-    html: htmlContent
+    html: htmlContent      
   };
 
-  await transporter.sendMail(mailOptions);
+  // 4) الإرسال الفعلي (داخل الدالة)
+  console.log("Attempting to send email to:", options.email);
+  const info = await transporter.sendMail(mailOptions);
+  console.log("Email sent successfully! Message ID:", info.messageId);
 };
 
+// التصدير يكون في النهاية خالص
 module.exports = sendEmail;
