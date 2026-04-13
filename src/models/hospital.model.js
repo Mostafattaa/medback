@@ -88,5 +88,6 @@ hospitalSchema.methods.scheduleAppointment = function (user, date, notes) {
   console.log(`Scheduling appointment for user ${user._id} on ${date}`);
 };
 
+
 const Hospital = mongoose.model("Hospital", hospitalSchema);
 module.exports = Hospital;
