@@ -1,11 +1,11 @@
 const mongoose = require("mongoose");
 require("dotenv").config();
+const cleanupUnverifiedUsers = require("../utils/cleanupUnverified");
 
-// Cached connection for serverless
 let cachedConnection = null;
+let cleanupStarted = false; // ← عشان منشغلوش أكتر من مرة
 
 const connectDB = async () => {
-  // Reuse existing connection if available (important for serverless)
   if (cachedConnection && mongoose.connection.readyState === 1) {
     console.log('Using cached MongoDB connection');
     return cachedConnection;
@@ -15,7 +15,6 @@ const connectDB = async () => {
     const conn = await mongoose.connect(
       process.env.MONGODB_URI || "mongodb://localhost:27017/blood_donation",
       {
-        // Optimize for serverless
         maxPoolSize: 10,
         serverSelectionTimeoutMS: 5000,
         socketTimeoutMS: 45000,
@@ -24,10 +23,17 @@ const connectDB = async () => {
     
     cachedConnection = conn;
     console.log(`MongoDB Connected: ${conn.connection.host}`);
+
+    // ← شغلي الـ cleanup بعد ما الـ DB تتوصل مرة واحدة بس
+    if (!cleanupStarted) {
+      cleanupStarted = true;
+      console.log("⏰ Cleanup interval registered");
+      setInterval(cleanupUnverifiedUsers, 10 * 1000);
+    }
+
     return conn;
   } catch (error) {
     console.error(`Error: ${error.message}`);
-    // Don't exit process in serverless environment
     if (process.env.VERCEL !== '1') {
       process.exit(1);
     }
