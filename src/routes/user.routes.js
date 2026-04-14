@@ -1,13 +1,16 @@
 const express = require("express");
-const { registerSchema } = require('../validations/user.validation');
-const { forgotPasswordSchema, resetPasswordSchema } = require('../validations/user.validation');
-const medicalRecordValidation = require('../validations/medicalRecord.validation');
-const medicalRecordController = require('../controllers/medicalRecord.controller');
-const { 
-    forgotPassword, 
-    resetPassword, 
-} = require('../controllers/user.controller');
-const validate = require('../middleware/validate'); 
+const { registerSchema } = require("../validations/user.validation");
+const {
+  forgotPasswordSchema,
+  resetPasswordSchema,
+} = require("../validations/user.validation");
+const medicalRecordValidation = require("../validations/medicalRecord.validation");
+const medicalRecordController = require("../controllers/medicalRecord.controller");
+const {
+  forgotPassword,
+  resetPassword,
+} = require("../controllers/user.controller");
+const validate = require("../middleware/validate");
 
 const router = express.Router();
 const {
@@ -70,40 +73,22 @@ const {
 // ─── Public ──────────────────────────────────────────────────────────────────
 router.post("/login", login);
 //router.post("/register", registerUser);
-router.post('/register', validate(registerSchema), registerUser);
-router.post('/verify-email', verifyEmail); 
-router.post('/refresh-token', refreshToken);
+router.post("/register", validate(registerSchema), registerUser);
+router.post("/verify-email", verifyEmail);
+router.post("/refresh-token", refreshToken);
 
 //forget passwword
 router.post("/forgot-password", validate(forgotPasswordSchema), forgotPassword);
 router.post("/reset-password", validate(resetPasswordSchema), resetPassword);
 
-// Public blood board — urgent/pending receive requests visible to all logged-in users
-const ReceiveRequest = require("../models/receive-request.model");
-const { decryptPhone } = require("../utils/encryption");
-router.get("/blood-board", protect, async (req, res) => {
-  try {
-    const requests = await ReceiveRequest.find({
-      status: { $in: ["Pending", "Matched"] },
-    })
-      .populate("userId", "firstName lastName email phone")
-      .sort({ isUrgent: -1, createdAt: -1 })
-      .limit(50);
-
-    // Decrypt phone numbers before sending
-    const result = requests.map(r => {
-      const obj = r.toObject();
-      if (obj.userId?.phone) {
-        try { obj.userId.phone = decryptPhone(obj.userId.phone) } catch {}
-      }
-      return obj;
-    });
-
-    res.json(result);
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-});
+// Public blood board — live receive requests
+router.get("/blood-board", protect, getBloodBoard);
+router.post(
+  "/blood-board/:id/accept",
+  protect,
+  isUser,
+  acceptBloodBoardRequest,
+);
 
 // ─── Protected (authenticated user) ──────────────────────────────────────────
 router.use(protect);
@@ -116,7 +101,7 @@ router.get("/me", getProfile);
 router.put("/profile", updateProfile);
 router.patch("/update-fcm-token", updateFcmToken);
 //verify
-router.post('/verify-email', verifyEmail);
+router.post("/verify-email", verifyEmail);
 
 // Dashboard summary
 router.get("/dashboard", getDashboardStats);
@@ -147,23 +132,18 @@ router.patch("/appointments/:id/cancel", cancelAppointment);
 // Medical Record
 router.post(
   "/medical-record",
-  protect, 
-  validate(medicalRecordValidation.createOrUpdateRecord), 
-  medicalRecordController.updateMyRecord 
+  protect,
+  validate(medicalRecordValidation.createOrUpdateRecord),
+  medicalRecordController.updateMyRecord,
 );
 
-router.get(
-  "/medical-record",
-  protect, 
-  medicalRecordController.getMyRecord
-);
-
+router.get("/medical-record", protect, medicalRecordController.getMyRecord);
 
 router.put(
   "/medical-record",
   protect,
   validate(medicalRecordValidation.createOrUpdateRecord),
-  medicalRecordController.updateMyRecord
+  medicalRecordController.updateMyRecord,
 );
 
 // Eligibility & Compatibility (auto-calculated from medical record)

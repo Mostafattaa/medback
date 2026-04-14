@@ -587,17 +587,125 @@ exports.makeReceiveRequest = async (req, res) => {
         }
       }
 
-      // ── Also notify all verified nearby hospitals ───────────────────────
-      const Hospital = require("../models/hospital.model");
-      const nearbyHospitals = await Hospital.find({
-        isVerified: true,
-        location: {
-          $near: {
-            $geometry: { type: "Point", coordinates: [lng, lat] },
-            $maxDistance: MAX_DISTANCE_M * 2, // 30 km radius for hospitals
-          },
-        },
-      }).select("_id fcmToken");
+      // @desc    Get public blood board (receive requests)
+      // @route   GET /api/user/blood-board
+      // @query   ?lat=...&lng=...&radius=15
+      exports.getBloodBoard = async (req, res) => {
+        try {
+          const { lat, lng, radius = 15 } = req.query;
+          let query = { status: "Pending" };
+
+          if (lat && lng) {
+            query.location = {
+              $near: {
+                $geometry: {
+                  type: "Point",
+                  coordinates: [parseFloat(lng), parseFloat(lat)],
+                },
+                $maxDistance: parseFloat(radius) * 1000,
+              },
+            };
+          }
+
+          const requests = await ReceiveRequest.find(query)
+            .populate("userId", "firstName lastName email phone")
+            .sort({ isUrgent: -1, createdAt: -1 })
+            .limit(50);
+
+          const result = requests.map((r) => {
+            const obj = r.toObject();
+            if (obj.userId?.phone) {
+              try {
+                obj.userId.phone = decryptPhone(obj.userId.phone);
+              } catch {}
+            }
+            return obj;
+          });
+
+          res.json(result);
+        } catch (error) {
+          res.status(500).json({ message: error.message });
+        }
+      };
+
+      // @desc    Accept a request from the blood board
+      // @route   POST /api/user/blood-board/:id/accept
+      exports.acceptBloodBoardRequest = async (req, res) => {
+        try {
+          const { id } = req.params;
+          const userId = req.user._id;
+
+          // 1. Get the request
+          const request = await ReceiveRequest.findById(id).populate("userId");
+          if (!request)
+            return res.status(404).json({ message: "Request not found" });
+          if (request.status !== "Pending") {
+            return res
+              .status(400)
+              .json({
+                message: "Request is no longer pending or already matched",
+              });
+          }
+
+          // 2. Get donor's medical record
+          const record = await MedicalRecord.findOne({ userId });
+          if (!record) {
+            return res.status(400).json({
+              message:
+                "Please complete your medical record first to verify eligibility.",
+            });
+          }
+
+          // 3. Check Eligibility & Compatibility
+          const { checkBloodCompatibility } = require("../utils/compatibility");
+          const isCompatible = checkBloodCompatibility(
+            record.bloodType,
+            request.bloodType,
+          );
+          if (!isCompatible) {
+            return res.status(400).json({
+              message: `Your blood type (${record.bloodType}) is not compatible with this request (${request.bloodType}).`,
+            });
+          }
+
+          if (!record.bloodEligible) {
+            return res.status(400).json({
+              message: `You are currently ineligible to donate: ${record.bloodEligibilityReason}`,
+            });
+          }
+
+          // 4. Update Request
+          request.status = "Matched";
+          request.reviewedBy = undefined; // matched by a user, not a hospital
+          // Note: ReceiveRequest schema currently doesn't have a 'donorId' field,
+          // but we can reuse 'reviewedBy' or add 'donorId' if we want.
+          // For now, let's just mark it Matched and we'll record the donor in a notification/appointment.
+          await request.save();
+
+          // 5. Create Notifications
+          // To Patient
+          await Notification.create({
+            userId: request.userId._id,
+            objective: `${req.user.firstName} has accepted your blood request! They will reach out or hospital will schedule an appointment soon.`,
+            requestId: request._id,
+          });
+
+          // To Donor
+          await Notification.create({
+            userId: req.user._id,
+            objective: `You have accepted to donate to ${request.userId.firstName}. Thank you for your kindness!`,
+            requestId: request._id,
+          });
+
+          res.json({
+            status: "success",
+            message: "Request accepted successfully",
+            request,
+          });
+        } catch (error) {
+          res.status(500).json({ message: error.message });
+        }
+      };
 
       if (nearbyHospitals.length > 0) {
         const hospitalNotifications = nearbyHospitals.map((h) => ({

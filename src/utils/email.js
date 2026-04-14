@@ -3,12 +3,25 @@ const fs = require("fs");
 const path = require("path");
 
 const sendEmail = async (options) => {
+  const mailUser = process.env.EMAIL_USER;
+  const mailPass = process.env.EMAIL_PASS;
+  const mailHost = process.env.EMAIL_HOST || "smtp.gmail.com";
+  const mailPort = process.env.EMAIL_PORT || 465;
+
+  if (!mailUser || !mailPass) {
+    console.error(
+      "CRITICAL: Email credentials missing in environment variables!",
+    );
+    throw new Error("Email service is not configured (missing credentials).");
+  }
+
   const transporter = nodemailer.createTransport({
-    host: "sandbox.smtp.mailtrap.io",
-    port: 2525,
+    host: mailHost,
+    port: parseInt(mailPort),
+    secure: parseInt(mailPort) === 465, // Use SSL for 465
     auth: {
-      user: process.env.MAILTRAP_USER,
-      pass: process.env.MAILTRAP_PASS,
+      user: mailUser,
+      pass: mailPass,
     },
   });
 
@@ -44,9 +57,11 @@ const sendEmail = async (options) => {
     }
   }
 
+  const fromEmail = process.env.EMAIL_USER || "no-reply@medbridge.com";
+
   // 3) خيارات الإيميل
   const mailOptions = {
-    from: `"MedBridge Team" <${process.env.EMAIL_USER}>`,
+    from: `"MedBridge Team" <${fromEmail}>`,
     to: options.email,
     subject: options.subject,
     text: options.message,
