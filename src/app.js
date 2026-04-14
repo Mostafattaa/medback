@@ -1,25 +1,26 @@
-require('dotenv').config();
+require("dotenv").config();
 const express = require("express");
 const cors = require("cors");
 const connectDB = require("./config/db");
-const globalErrorHandler = require('./middleware/errorMiddleware');
-const helmet = require('helmet');
-const AppError = require('./utils/app.error');
-const rateLimit = require('express-rate-limit');
+const globalErrorHandler = require("./middleware/errorMiddleware");
+const helmet = require("helmet");
+const AppError = require("./utils/app.error");
+const rateLimit = require("express-rate-limit");
 const swaggerSpec = require("./config/swagger");
 
 // API Base URL: https://medbackk.vercel.app
 // Local: http://localhost:5000
 
 const globalLimiter = rateLimit({
-  max: 100, 
-  windowMs: 60 * 60 * 1000, 
-  message: 'Too many requests from this IP, please try again in an hour!'
+  max: 100,
+  windowMs: 60 * 60 * 1000,
+  message: "Too many requests from this IP, please try again in an hour!",
 });
 const authLimiter = rateLimit({
-  max: 5, 
-  windowMs: 15 * 60 * 1000, 
-  message: 'Too many password reset attempts, please try again after 15 minutes'
+  max: 5,
+  windowMs: 15 * 60 * 1000,
+  message:
+    "Too many password reset attempts, please try again after 15 minutes",
 });
 
 const app = express();
@@ -53,9 +54,9 @@ app.use(async (req, res, next) => {
     try {
       await connectDB();
       isConnected = true;
-      console.log('Database connected successfully');
+      console.log("Database connected successfully");
     } catch (error) {
-      console.error('Database connection failed:', error.message);
+      console.error("Database connection failed:", error.message);
       // Continue anyway - some endpoints might not need DB
     }
   }
@@ -69,52 +70,66 @@ const corsOptions = {
   origin: function (origin, callback) {
     // Allow requests with no origin (mobile apps, Postman, etc.)
     if (!origin) return callback(null, true);
-    
-    const allowedOrigins = process.env.ALLOWED_ORIGINS 
-      ? process.env.ALLOWED_ORIGINS.split(',').map(o => o.trim())
+
+    const allowedOrigins = process.env.ALLOWED_ORIGINS
+      ? process.env.ALLOWED_ORIGINS.split(",").map((o) => o.trim())
       : [
-          'http://localhost:3000', 
-          'http://localhost:3001', 
-          'http://localhost:5173',
-          'https://medbackk.vercel.app'
+          "http://localhost:3000",
+          "http://localhost:3001",
+          "http://localhost:5173",
+          "https://medbackk.vercel.app",
+          "https://medbridgee.vercel.app",
         ];
-    
-    if (allowedOrigins.indexOf(origin) !== -1 || process.env.NODE_ENV === 'development') {
+
+    if (
+      allowedOrigins.indexOf(origin) !== -1 ||
+      process.env.NODE_ENV === "development"
+    ) {
       callback(null, true);
     } else {
-      callback(new Error('Not allowed by CORS'));
+      callback(new Error("Not allowed by CORS"));
     }
   },
   credentials: true, // Allow cookies and authorization headers
   optionsSuccessStatus: 200,
-  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
-  exposedHeaders: ['Content-Range', 'X-Content-Range'],
-  maxAge: 86400 // 24 hours
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With"],
+  exposedHeaders: ["Content-Range", "X-Content-Range"],
+  maxAge: 86400, // 24 hours
 };
 
 app.use(cors(corsOptions));
 
+//limits
+app.use("/api", globalLimiter);
 
-//limits 
-app.use('/api', globalLimiter);
-
-app.use('/api/users/forgot-password', authLimiter);
-app.use('/api/users/reset-password', authLimiter);
+app.use("/api/users/forgot-password", authLimiter);
+app.use("/api/users/reset-password", authLimiter);
 
 // Middleware
 app.use(express.json());
-app.use(helmet({
-  contentSecurityPolicy: {
-    directives: {
-      defaultSrc: ["'self'"],
-      scriptSrc: ["'self'", "'unsafe-inline'", "https://unpkg.com"],
-      styleSrc: ["'self'", "'unsafe-inline'", "https://unpkg.com"],
-      imgSrc: ["'self'", "data:", "https://unpkg.com", "https://validator.swagger.io"],
-      connectSrc: ["'self'", "https://unpkg.com", "https://validator.swagger.io"],
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'", "'unsafe-inline'", "https://unpkg.com"],
+        styleSrc: ["'self'", "'unsafe-inline'", "https://unpkg.com"],
+        imgSrc: [
+          "'self'",
+          "data:",
+          "https://unpkg.com",
+          "https://validator.swagger.io",
+        ],
+        connectSrc: [
+          "'self'",
+          "https://unpkg.com",
+          "https://validator.swagger.io",
+        ],
+      },
     },
-  },
-}));
+  }),
+);
 
 // Swagger docs — serve via CDN to avoid Vercel static asset routing issues
 app.get(["/api-docs", "/api-docs/"], (req, res) => {
@@ -166,7 +181,7 @@ app.get("/", (req, res) => {
   res.json({
     message: "MedBridge API is running...",
     version: "1.0.0",
-    baseUrl: process.env.API_BASE_URL 
+    baseUrl: process.env.API_BASE_URL,
   });
 });
 
@@ -176,7 +191,11 @@ app.get("/health", (req, res) => {
     status: "ok",
     timestamp: new Date().toISOString(),
     uptime: process.uptime(),
-    environment: process.env.NODE_ENV || "development"
+    environment: process.env.NODE_ENV || "development",
+    config: {
+      EMAIL_SERVICE: !!(process.env.EMAIL_USER && process.env.EMAIL_PASS),
+      DB_CONNECTED: isConnected,
+    },
   });
 });
 
@@ -192,20 +211,28 @@ app.post("/api/cron/reset-plasma-counter", async (req, res) => {
     const MedicalRecord = require("./models/medical-record.model");
     const result = await MedicalRecord.updateMany(
       { plasmaDonationsThisYear: { $gt: 0 } },
-      { $set: { plasmaDonationsThisYear: 0 } }
+      { $set: { plasmaDonationsThisYear: 0 } },
     );
-    console.log(`[CRON] Plasma counter reset for ${result.modifiedCount} records.`);
-    res.json({ message: "Plasma donation counters reset.", updated: result.modifiedCount });
+    console.log(
+      `[CRON] Plasma counter reset for ${result.modifiedCount} records.`,
+    );
+    res.json({
+      message: "Plasma donation counters reset.",
+      updated: result.modifiedCount,
+    });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 });
 
-//alert 
+//alert
 // (emergency alerts are handled under /api/hospital/send-alert)
 
 app.use((req, res, next) => {
-  const err = new AppError(`Can't find ${req.originalUrl} on this server!`, 404);
+  const err = new AppError(
+    `Can't find ${req.originalUrl} on this server!`,
+    404,
+  );
   next(err);
 });
 
@@ -214,7 +241,7 @@ app.use(globalErrorHandler);
 const PORT = process.env.PORT || 5000;
 
 // Only start server if not in Vercel (Vercel handles this)
-if (process.env.VERCEL !== '1') {
+if (process.env.VERCEL !== "1") {
   app.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
   });
