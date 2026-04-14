@@ -1,14 +1,14 @@
-const nodemailer = require('nodemailer');
-const fs = require('fs');
-const path = require('path');
+const nodemailer = require("nodemailer");
+const fs = require("fs");
+const path = require("path");
 
 const sendEmail = async (options) => {
-  // 1) إعداد الـ Transporter
   const transporter = nodemailer.createTransport({
-    service: 'gmail',
+    host: "sandbox.smtp.mailtrap.io",
+    port: 2525,
     auth: {
-      user: process.env.EMAIL_USER,
-      pass: process.env.EMAIL_PASS,
+      user: process.env.MAILTRAP_USER,
+      pass: process.env.MAILTRAP_PASS,
     },
   });
 
@@ -16,15 +16,24 @@ const sendEmail = async (options) => {
 
   // 2) منطق الـ Template
   if (options.template) {
-    const templatePath = path.join(process.cwd(), 'src', 'views', 'emails', `${options.template}.html`);
-    
+    const templatePath = path.join(
+      process.cwd(),
+      "src",
+      "views",
+      "emails",
+      `${options.template}.html`,
+    );
+
     try {
       if (fs.existsSync(templatePath)) {
-        htmlContent = fs.readFileSync(templatePath, 'utf8');
+        htmlContent = fs.readFileSync(templatePath, "utf8");
 
         if (options.data) {
           Object.keys(options.data).forEach((key) => {
-            htmlContent = htmlContent.replace(new RegExp(`{{${key}}}`, 'g'), options.data[key]);
+            htmlContent = htmlContent.replace(
+              new RegExp(`{{${key}}}`, "g"),
+              options.data[key],
+            );
           });
         }
       } else {
@@ -41,7 +50,7 @@ const sendEmail = async (options) => {
     to: options.email,
     subject: options.subject,
     text: options.message,
-    html: htmlContent      
+    html: htmlContent,
   };
 
   // 4) الإرسال الفعلي (داخل الدالة)
