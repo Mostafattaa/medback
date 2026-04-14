@@ -306,6 +306,11 @@ exports.updateProfile = async (req, res) => {
       }
     });
 
+    // Ensure location is valid GeoJSON if provided
+    if (updates.location) {
+      updates.location.type = "Point";
+    }
+
     const user = await User.findByIdAndUpdate(req.user._id, updates, {
       new: true,
       runValidators: true,

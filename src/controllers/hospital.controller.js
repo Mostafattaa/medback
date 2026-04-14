@@ -168,6 +168,11 @@ exports.updateHospitalProfile = async (req, res) => {
       if (req.body[field] !== undefined) updates[field] = req.body[field];
     });
 
+    // Ensure location is valid GeoJSON if provided
+    if (updates.location) {
+      updates.location.type = "Point";
+    }
+
     const hospital = await Hospital.findByIdAndUpdate(
       req.hospital._id,
       updates,
@@ -781,7 +786,7 @@ exports.sendAlert = async (req, res) => {
     const newAlert = await EmergencyAlert.create({
       hospitalId: req.hospital._id,
       requiredBags,
-      location,
+      location: location ? { ...location, type: "Point" } : undefined,
       bloodType,
       radiusKm,
     });
