@@ -22,7 +22,7 @@ const TokenBlocklist = require("../models/token-blocklist.model");
 // ─────────────────────────────────────────────────────────────────────────────
 
 // @desc    Register a new user
-// @route   POST /api/users/register
+// @route   POST /api/user/register
 const sendEmail = require("../utils/email.js");
 exports.registerUser = async (req, res) => {
   const { firstName, lastName, email, password, role, phone } = req.body;
@@ -143,7 +143,7 @@ exports.verifyEmail = async (req, res) => {
 };
 
 // @desc    User Login
-// @route   POST /api/users/login
+// @route   POST /api/user/login
 exports.login = async (req, res) => {
   const { email, password } = req.body;
   try {
@@ -170,12 +170,16 @@ exports.login = async (req, res) => {
     user.refreshToken = refreshToken;
     await user.save({ validateBeforeSave: false });
 
+    // Check if user has a medical record
+    const hasMedicalRecord = await MedicalRecord.exists({ userId: user._id });
+
     res.json({
       _id: user._id,
       firstName: user.firstName,
       lastName: user.lastName,
       email: user.email,
       role: user.role,
+      hasMedicalRecord: !!hasMedicalRecord,
       accessToken,
       refreshToken,
     });
@@ -185,7 +189,7 @@ exports.login = async (req, res) => {
 };
 
 // @desc    User Logout
-// @route   POST /api/users/logout
+// @route   POST /api/user/logout
 // @access  Protected
 exports.logout = async (req, res) => {
   try {
@@ -202,7 +206,7 @@ exports.logout = async (req, res) => {
 };
 
 // @desc    Refresh Access Token
-// @route   POST /api/users/refresh-token
+// @route   POST /api/user/refresh-token
 // @access  Public (requires valid refresh token in body)
 const jwt = require("jsonwebtoken");
 exports.refreshToken = async (req, res) => {
@@ -258,19 +262,25 @@ exports.refreshToken = async (req, res) => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 // @desc    Get own profile
-// @route   GET /api/users/me
+// @route   GET /api/user/me
 exports.getProfile = async (req, res) => {
   try {
     const user = await User.findById(req.user._id).select("-password");
     if (!user) return res.status(404).json({ message: "User not found" });
-    res.json(user);
+
+    const hasMedicalRecord = await MedicalRecord.exists({ userId: user._id });
+
+    res.json({
+      ...user.toObject(),
+      hasMedicalRecord: !!hasMedicalRecord,
+    });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 };
 
 // @desc    Update own profile
-// @route   PUT /api/users/profile
+// @route   PUT /api/user/profile
 exports.updateProfile = async (req, res) => {
   try {
     const allowedFields = [
@@ -375,7 +385,7 @@ exports.resetPassword = async (req, res) => {
   }
 };
 // @desc    Update FCM Token for Push Notifications
-// @route   PATCH /api/users/update-fcm-token
+// @route   PATCH /api/user/update-fcm-token
 // @access  Protected
 exports.updateFcmToken = async (req, res) => {
   try {
@@ -400,7 +410,7 @@ exports.updateFcmToken = async (req, res) => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 // @desc    Get user dashboard summary
-// @route   GET /api/users/dashboard
+// @route   GET /api/user/dashboard
 exports.getDashboardStats = async (req, res) => {
   try {
     const userId = req.user._id;
@@ -455,7 +465,7 @@ exports.getDashboardStats = async (req, res) => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 // @desc    Make Donation Request
-// @route   POST /api/users/make-request
+// @route   POST /api/user/make-request
 exports.makeRequest = async (req, res) => {
   try {
     const newRequest = await DonationRequest.create({
@@ -477,7 +487,7 @@ exports.makeRequest = async (req, res) => {
 };
 
 // @desc    Respond to a matched donation request (accept or reject)
-// @route   PATCH /api/users/requests/donation/:id/respond
+// @route   PATCH /api/user/requests/donation/:id/respond
 exports.respondToDonationRequest = async (req, res) => {
   try {
     const { response } = req.body; // "accepted" | "rejected"
@@ -536,7 +546,7 @@ exports.respondToDonationRequest = async (req, res) => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 // @desc    Submit a Receive Request (need blood)
-// @route   POST /api/users/receive-request
+// @route   POST /api/user/receive-request
 exports.makeReceiveRequest = async (req, res) => {
   try {
     const newRequest = await ReceiveRequest.create({
@@ -620,7 +630,7 @@ exports.makeReceiveRequest = async (req, res) => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 // @desc    Get own donation + receive requests
-// @route   GET /api/users/my-requests
+// @route   GET /api/user/my-requests
 // @query   type=donation|receive  (optional, defaults to both)
 exports.getMyRequests = async (req, res) => {
   try {
@@ -653,7 +663,7 @@ exports.getMyRequests = async (req, res) => {
 };
 
 // @desc    Cancel own donation or receive request
-// @route   PATCH /api/users/requests/:type/:id/cancel
+// @route   PATCH /api/user/requests/:type/:id/cancel
 //          :type = "donation" | "receive"
 exports.cancelRequest = async (req, res) => {
   try {
@@ -688,7 +698,7 @@ exports.cancelRequest = async (req, res) => {
 };
 
 // @desc    Get donation history (Completed donation requests where user was donor)
-// @route   GET /api/users/donation-history
+// @route   GET /api/user/donation-history
 exports.getDonationHistory = async (req, res) => {
   try {
     const userId = req.user._id;
@@ -712,7 +722,7 @@ exports.getDonationHistory = async (req, res) => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 // @desc    Book Appointment
-// @route   POST /api/users/book-appointment
+// @route   POST /api/user/book-appointment
 exports.bookAppointment = async (req, res) => {
   try {
     const newAppointment = await Appointment.create({
@@ -729,7 +739,7 @@ exports.bookAppointment = async (req, res) => {
 };
 
 // @desc    Get own appointments
-// @route   GET /api/users/appointments
+// @route   GET /api/user/appointments
 exports.getAppointments = async (req, res) => {
   try {
     const appointments = await Appointment.find({ userId: req.user._id })
@@ -742,7 +752,7 @@ exports.getAppointments = async (req, res) => {
 };
 
 // @desc    Cancel own appointment
-// @route   PATCH /api/users/appointments/:id/cancel
+// @route   PATCH /api/user/appointments/:id/cancel
 exports.cancelAppointment = async (req, res) => {
   try {
     const appointment = await Appointment.findOne({
@@ -767,7 +777,7 @@ exports.cancelAppointment = async (req, res) => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 // @desc    Create medical record (mandatory during onboarding — Step 2 of sign-up)
-// @route   POST /api/users/medical-record
+// @route   POST /api/user/medical-record
 exports.createMedicalRecord = async (req, res) => {
   try {
     const existing = await MedicalRecord.findOne({ userId: req.user._id });
@@ -786,7 +796,7 @@ exports.createMedicalRecord = async (req, res) => {
 };
 
 // @desc    Get own medical record
-// @route   GET /api/users/medical-record
+// @route   GET /api/user/medical-record
 exports.getMedicalRecord = async (req, res) => {
   try {
     const record = await MedicalRecord.findOne({ userId: req.user._id });
@@ -799,7 +809,7 @@ exports.getMedicalRecord = async (req, res) => {
 };
 
 // @desc    Update own medical record  (eligibility auto-recalculates on save)
-// @route   PUT /api/users/medical-record
+// @route   PUT /api/user/medical-record
 exports.updateMedicalRecord = async (req, res) => {
   try {
     // Use findOne + save() so the pre-save eligibility hook fires (not findOneAndUpdate)
@@ -816,7 +826,7 @@ exports.updateMedicalRecord = async (req, res) => {
 };
 
 // @desc    Get eligibility status for logged-in user (blood + plasma)
-// @route   GET /api/users/eligibility
+// @route   GET /api/user/eligibility
 // NOTE: Eligibility is ALWAYS computed live from the current medical record +
 //       current date, so time-based rules (56-day interval) automatically
 //       update without any explicit DB write.
@@ -870,7 +880,7 @@ exports.getEligibilityStatus = async (req, res) => {
 };
 
 // @desc    Get blood & plasma compatibility for logged-in user
-// @route   GET /api/users/compatibility
+// @route   GET /api/user/compatibility
 exports.getCompatibility = async (req, res) => {
   try {
     const record = await MedicalRecord.findOne({ userId: req.user._id });
@@ -906,7 +916,7 @@ exports.getCompatibility = async (req, res) => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 // @desc    Get own notifications
-// @route   GET /api/users/notifications
+// @route   GET /api/user/notifications
 exports.getNotifications = async (req, res) => {
   try {
     const notifications = await Notification.find({ userId: req.user._id })
@@ -920,7 +930,7 @@ exports.getNotifications = async (req, res) => {
 };
 
 // @desc    Mark a notification as read
-// @route   PATCH /api/users/notifications/:id/read
+// @route   PATCH /api/user/notifications/:id/read
 exports.markNotificationRead = async (req, res) => {
   try {
     const notification = await Notification.findOne({
@@ -938,7 +948,7 @@ exports.markNotificationRead = async (req, res) => {
 };
 
 // @desc    Mark all notifications as read
-// @route   PATCH /api/users/notifications/read-all
+// @route   PATCH /api/user/notifications/read-all
 exports.markAllNotificationsRead = async (req, res) => {
   try {
     await Notification.updateMany(
@@ -956,7 +966,7 @@ exports.markAllNotificationsRead = async (req, res) => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 // @desc    Upload a medical report (lab result, X-ray, scan, etc.)
-// @route   POST /api/users/upload-report
+// @route   POST /api/user/upload-report
 // @body    reportType (optional text), file (multipart field name: "report")
 exports.uploadMedicalReport = async (req, res) => {
   try {
@@ -979,7 +989,7 @@ exports.uploadMedicalReport = async (req, res) => {
 };
 
 // @desc    Get own medical reports
-// @route   GET /api/users/reports
+// @route   GET /api/user/reports
 exports.getMedicalReports = async (req, res) => {
   try {
     const reports = await MedicalReport.find({ userId: req.user._id }).sort({
@@ -992,7 +1002,7 @@ exports.getMedicalReports = async (req, res) => {
 };
 
 // @desc    Delete a medical report (removes from DB + Cloudinary)
-// @route   DELETE /api/users/reports/:id
+// @route   DELETE /api/user/reports/:id
 exports.deleteMedicalReport = async (req, res) => {
   try {
     const report = await MedicalReport.findOne({
@@ -1015,7 +1025,7 @@ exports.deleteMedicalReport = async (req, res) => {
 };
 
 // @desc    Upload own profile picture
-// @route   POST /api/users/upload-avatar
+// @route   POST /api/user/upload-avatar
 // @body    file (multipart field name: "avatar")
 exports.uploadAvatar = async (req, res) => {
   try {

@@ -104,8 +104,8 @@ app.use(cors(corsOptions));
 //limits
 app.use("/api", globalLimiter);
 
-app.use("/api/users/forgot-password", authLimiter);
-app.use("/api/users/reset-password", authLimiter);
+app.use("/api/user/forgot-password", authLimiter);
+app.use("/api/user/reset-password", authLimiter);
 
 // Middleware
 app.use(express.json());
@@ -241,10 +241,31 @@ app.use(globalErrorHandler);
 
 const PORT = process.env.PORT || 5000;
 
-// Only start server if not in Vercel (Vercel handles this)
+// Start server
 if (process.env.VERCEL !== "1") {
   app.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
+
+    // Debug: List all routes at startup
+    const routes = [];
+    if (app._router && app._router.stack) {
+      app._router.stack.forEach((middleware) => {
+        if (middleware.route) {
+          routes.push(
+            `${Object.keys(middleware.route.methods)} ${middleware.route.path}`,
+          );
+        } else if (middleware.name === "router") {
+          middleware.handle?.stack?.forEach((handler) => {
+            if (handler.route) {
+              routes.push(
+                `${Object.keys(handler.route.methods)} ${middleware.regexp} ${handler.route.path}`,
+              );
+            }
+          });
+        }
+      });
+    }
+    console.log("Registered Routes:", routes.length);
   });
 }
 
