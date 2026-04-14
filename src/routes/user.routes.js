@@ -63,6 +63,10 @@ const {
   deleteMedicalReport,
   uploadAvatar,
   updateFcmToken,
+
+  // Blood Board
+  getBloodBoard,
+  acceptBloodBoardRequest,
 } = require("../controllers/user.controller");
 const { protect, isUser } = require("../middleware/auth.middleware");
 const {

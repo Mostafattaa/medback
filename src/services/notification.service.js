@@ -9,23 +9,35 @@ try {
     // Try to load from environment variable first (Vercel)
     if (process.env.FIREBASE_SERVICE_ACCOUNT_BASE64) {
       const serviceAccount = JSON.parse(
-        Buffer.from(process.env.FIREBASE_SERVICE_ACCOUNT_BASE64, 'base64').toString('utf8')
+        Buffer.from(
+          process.env.FIREBASE_SERVICE_ACCOUNT_BASE64,
+          "base64",
+        ).toString("utf8"),
       );
       admin.initializeApp({
         credential: admin.credential.cert(serviceAccount),
       });
       console.log("Firebase Admin SDK initialized from environment variable.");
     } else {
-      // Fallback to file (local development)
-      try {
-        const serviceAccount = require("../config/firebase-service-account.json");
-        admin.initializeApp({
-          credential: admin.credential.cert(serviceAccount),
-        });
-        console.log("Firebase Admin SDK initialized from file.");
-      } catch (fileError) {
-        console.warn("Firebase service account file not found. Push notifications will not work.");
-        console.warn("To enable push notifications, add FIREBASE_SERVICE_ACCOUNT_BASE64 environment variable.");
+      // Safe fallback for local development
+      const localPath = path.join(
+        __dirname,
+        "../config/firebase-service-account.json",
+      );
+      if (fs.existsSync(localPath)) {
+        try {
+          const serviceAccount = JSON.parse(fs.readFileSync(localPath, "utf8"));
+          admin.initializeApp({
+            credential: admin.credential.cert(serviceAccount),
+          });
+          console.log("Firebase Admin SDK initialized from local file.");
+        } catch (err) {
+          console.warn("Failed to parse local Firebase JSON:", err.message);
+        }
+      } else {
+        console.warn(
+          "Firebase credentials missing. Push notifications will not be available. (For production, set FIREBASE_SERVICE_ACCOUNT_BASE64)",
+        );
       }
     }
   }
@@ -35,10 +47,12 @@ try {
 }
 
 class NotificationService {
-  
   static generateEmailTemplate(templateName, replacements) {
     try {
-      const filePath = path.join(__dirname, `../views/emails/${templateName}.html`);
+      const filePath = path.join(
+        __dirname,
+        `../views/emails/${templateName}.html`,
+      );
       let html = fs.readFileSync(filePath, "utf8");
 
       Object.keys(replacements).forEach((key) => {
@@ -53,33 +67,17 @@ class NotificationService {
     }
   }
 
-
   static async sendEmail(to, subject, templateName, replacements) {
     try {
-      const transporter = nodemailer.createTransport({
-        host: "sandbox.smtp.mailtrap.io",
-        port: 587,
-        secure: false,
-        auth: {
-          user: process.env.MAILTRAP_USER,
-          pass: process.env.MAILTRAP_PASS,
-        },
-      });
-
-      const html = this.generateEmailTemplate(templateName, replacements);
-
-      const mailOptions = {
-        from: '"MedBack Support" <support@medback.com>',
-        to,
+      const { sendEmail: unifiedSendEmail } = require("../utils/email");
+      return await unifiedSendEmail({
+        email: to,
         subject,
-        html,
-      };
-
-      const info = await transporter.sendMail(mailOptions);
-      console.log("Email sent successfully:", info.messageId);
-      return info;
+        template: templateName,
+        data: replacements,
+      });
     } catch (error) {
-      console.error("Error in sendEmail service:", error);
+      console.error("Error in sendEmail (via unified utility):", error);
       throw error;
     }
   }
@@ -87,13 +85,13 @@ class NotificationService {
   //
   static async sendPushNotification(token, title, body, data = {}) {
     if (!token) return;
-    
+
     // Check if Firebase is initialized
     if (!admin.apps.length) {
       console.warn("Firebase not initialized. Skipping push notification.");
       return null;
     }
-    
+
     try {
       const message = {
         notification: { title, body },
@@ -121,7 +119,9 @@ class NotificationService {
 
     // Check if Firebase is initialized
     if (!admin.apps.length) {
-      console.warn("Firebase not initialized. Skipping multicast push notification.");
+      console.warn(
+        "Firebase not initialized. Skipping multicast push notification.",
+      );
       return null;
     }
 
@@ -135,7 +135,9 @@ class NotificationService {
         tokens: validTokens,
       };
       const response = await admin.messaging().sendEachForMulticast(message);
-      console.log(`Multicast sent. Success: ${response.successCount}, Failure: ${response.failureCount}`);
+      console.log(
+        `Multicast sent. Success: ${response.successCount}, Failure: ${response.failureCount}`,
+      );
       return response;
     } catch (error) {
       console.error("Error sending multicast push notification:", error);
