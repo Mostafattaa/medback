@@ -582,9 +582,11 @@ exports.completeAppointment = async (req, res) => {
 
     // For blood donations: mark donor unavailable (56-day rest period)
     // For plasma donations: donor can still be available (7-day wait only)
+    const userUpdates = { lastDonationDate: new Date() };
     if (donationType === "blood") {
-      await User.findByIdAndUpdate(appointment.userId, { isAvailable: false });
+      userUpdates.isAvailable = false;
     }
+    await User.findByIdAndUpdate(appointment.userId, userUpdates);
 
     await Notification.create({
       userId: appointment.userId,

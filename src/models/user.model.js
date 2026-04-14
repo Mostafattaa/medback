@@ -12,13 +12,12 @@ const userSchema = new mongoose.Schema(
     password: { type: String, required: true },
     phone: { type: String, required: true },
 
-    
-    otp: { type: String }, 
+    otp: { type: String },
     otpExpires: { type: Date },
-     isVerified: { 
-  type: Boolean, 
-  default: false 
-   }, 
+    isVerified: {
+      type: Boolean,
+      default: false,
+    },
     emailVerificationToken: { type: String },
     emailVerificationExpires: { type: Date },
 
@@ -26,17 +25,17 @@ const userSchema = new mongoose.Schema(
 
     // GeoJSON location — enables $near queries for proximity matching & urgent broadcasts
     location: {
-  type: {
-    type: String,
-    enum: ["Point"],
-    default: "Point" 
-  },
-  coordinates: {
-    type: [Number],
-    default: [0, 0] 
-  },
-  address: { type: String, default: "" }
-},
+      type: {
+        type: String,
+        enum: ["Point"],
+        default: "Point",
+      },
+      coordinates: {
+        type: [Number],
+        default: [0, 0],
+      },
+      address: { type: String, default: "" },
+    },
 
     role: {
       type: String,
@@ -51,6 +50,7 @@ const userSchema = new mongoose.Schema(
     isBanned: { type: Boolean, default: false }, // Admin soft-ban
     fcmToken: { type: String }, // Firebase Cloud Messaging token for push notifications
     refreshToken: { type: String }, // Refresh token for token refresh mechanism
+    lastDonationDate: { type: Date }, // Timestamp of the very last donation (blood or plasma)
   },
   { timestamps: true },
 );
