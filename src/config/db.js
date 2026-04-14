@@ -7,7 +7,7 @@ let cleanupStarted = false; // ← عشان منشغلوش أكتر من مرة
 
 const connectDB = async () => {
   if (cachedConnection && mongoose.connection.readyState === 1) {
-    console.log('Using cached MongoDB connection');
+    console.log("Using cached MongoDB connection");
     return cachedConnection;
   }
 
@@ -18,23 +18,23 @@ const connectDB = async () => {
         maxPoolSize: 10,
         serverSelectionTimeoutMS: 5000,
         socketTimeoutMS: 45000,
-      }
+      },
     );
-    
+
     cachedConnection = conn;
     console.log(`MongoDB Connected: ${conn.connection.host}`);
 
-    // ← شغلي الـ cleanup بعد ما الـ DB تتوصل مرة واحدة بس
-    if (!cleanupStarted) {
+    // ← شغلي الـ cleanup بعد ما الـ DB تتوصل مرة واحدة بس (معطّل في Vercel)
+    if (!cleanupStarted && process.env.VERCEL !== "1") {
       cleanupStarted = true;
       console.log("⏰ Cleanup interval registered");
-      setInterval(cleanupUnverifiedUsers, 10 * 1000);
+      setInterval(cleanupUnverifiedUsers, 1 * 60 * 60 * 1000); // Once per hour, not 10s
     }
 
     return conn;
   } catch (error) {
     console.error(`Error: ${error.message}`);
-    if (process.env.VERCEL !== '1') {
+    if (process.env.VERCEL !== "1") {
       process.exit(1);
     }
     throw error;

@@ -87,7 +87,8 @@ const corsOptions = {
     ) {
       callback(null, true);
     } else {
-      callback(new Error("Not allowed by CORS"));
+      console.warn(`Blocked by CORS: ${origin}`);
+      callback(null, false); // Return false instead of Error for stability
     }
   },
   credentials: true, // Allow cookies and authorization headers

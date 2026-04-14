@@ -30,8 +30,8 @@ const sendEmail = async (options) => {
   // 2) منطق الـ Template
   if (options.template) {
     const templatePath = path.join(
-      process.cwd(),
-      "src",
+      __dirname,
+      "..",
       "views",
       "emails",
       `${options.template}.html`,
