@@ -268,11 +268,26 @@ exports.getProfile = async (req, res) => {
     const user = await User.findById(req.user._id).select("-password");
     if (!user) return res.status(404).json({ message: "User not found" });
 
-    const hasMedicalRecord = await MedicalRecord.exists({ userId: user._id });
+    const medicalRecord = await MedicalRecord.findOne({ userId: user._id });
+
+    const userData = user.toObject();
+    if (userData.phone) {
+      try {
+        userData.phone = decryptPhone(userData.phone);
+      } catch (err) {
+        console.error("Phone decryption failed:", err.message);
+      }
+    }
 
     res.json({
-      ...user.toObject(),
-      hasMedicalRecord: !!hasMedicalRecord,
+      ...userData,
+      hasMedicalRecord: !!medicalRecord,
+      ...(medicalRecord && {
+        bloodType: medicalRecord.bloodType,
+        bloodEligible: medicalRecord.bloodEligible,
+        bloodEligibilityReason: medicalRecord.bloodEligibilityReason,
+        nextBloodEligibleDate: medicalRecord.nextBloodEligibleDate,
+      }),
     });
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -321,7 +336,11 @@ exports.updateProfile = async (req, res) => {
     const userObj = user.toObject();
 
     if (userObj.phone) {
-      userObj.phone = decryptPhone(userObj.phone);
+      try {
+        userObj.phone = decryptPhone(userObj.phone);
+      } catch (err) {
+        console.error("Phone decryption failed:", err.message);
+      }
     }
 
     res.json(userObj);
