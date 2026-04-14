@@ -1,5 +1,5 @@
 const User = require("../models/user.model");
-const crypto = require('crypto');
+const crypto = require("crypto");
 const DonationRequest = require("../models/donation-request.model");
 const ReceiveRequest = require("../models/receive-request.model");
 const Appointment = require("../models/appointment.model");
@@ -23,42 +23,45 @@ const TokenBlocklist = require("../models/token-blocklist.model");
 
 // @desc    Register a new user
 // @route   POST /api/users/register
-const sendEmail = require("../utils/email.js"); 
+const sendEmail = require("../utils/email.js");
 exports.registerUser = async (req, res) => {
   const { firstName, lastName, email, password, role, phone } = req.body;
   try {
     const userExists = await User.findOne({ email });
-if (userExists) {
-  if (userExists.isVerified) {
-    return res.status(400).json({ message: "User already exists" });
-  }
+    if (userExists) {
+      if (userExists.isVerified) {
+        return res.status(400).json({ message: "User already exists" });
+      }
 
-  // موجود بس مش متحقق → ابعتله OTP جديد
-  const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
-  const otpExpires = Date.now() + 10 * 60 * 1000;
+      // موجود بس مش متحقق → ابعتله OTP جديد
+      const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+      const otpExpires = Date.now() + 10 * 60 * 1000;
 
-  userExists.otp = otpCode;
-  userExists.otpExpires = otpExpires;
-  await userExists.save({ validateBeforeSave: false });
+      userExists.otp = otpCode;
+      userExists.otpExpires = otpExpires;
+      await userExists.save({ validateBeforeSave: false });
 
-  try {
-    await sendEmail({
-      email: userExists.email,
-      subject: 'Welcome to MedBridge - Verify Your Account 🩺',
-      template: 'otpEmail',
-      data: { name: userExists.firstName, otp: otpCode },
-      message: `Your verification code is: ${otpCode}`
-    });
+      try {
+        await sendEmail({
+          email: userExists.email,
+          subject: "Welcome to MedBridge - Verify Your Account 🩺",
+          template: "otpEmail",
+          data: { name: userExists.firstName, otp: otpCode },
+          message: `Your verification code is: ${otpCode}`,
+        });
 
-    return res.status(200).json({
-      status: "success",
-      message: "Account not verified yet. A new OTP has been sent to your email.",
-      email: userExists.email
-    });
-  } catch (emailError) {
-    return res.status(500).json({ message: "Error sending email, try again." });
-  }
-}
+        return res.status(200).json({
+          status: "success",
+          message:
+            "Account not verified yet. A new OTP has been sent to your email.",
+          email: userExists.email,
+        });
+      } catch (emailError) {
+        return res
+          .status(500)
+          .json({ message: "Error sending email, try again." });
+      }
+    }
 
     const encryptedPhone = encryptPhone(phone);
 
@@ -74,42 +77,42 @@ if (userExists) {
       role,
       otp: otpCode,
       otpExpires: otpExpires,
-      isVerified: false
+      isVerified: false,
     });
 
     if (user) {
       try {
         await sendEmail({
           email: user.email,
-          subject: 'Welcome to MedBridge - Verify Your Account 🩺',
-          template: 'otpEmail',
+          subject: "Welcome to MedBridge - Verify Your Account 🩺",
+          template: "otpEmail",
           data: {
-            name: user.firstName,  // ✅ small
-            otp: otpCode           // ✅ small
+            name: user.firstName, // ✅ small
+            otp: otpCode, // ✅ small
           },
-          message: `Your verification code is: ${otpCode}`
+          message: `Your verification code is: ${otpCode}`,
         });
 
         res.status(201).json({
           status: "success",
-          message: "Registration successful! Please check your email for the verification code.",
-          email: user.email
+          message:
+            "Registration successful! Please check your email for the verification code.",
+          email: user.email,
         });
       } catch (emailError) {
-  await User.deleteOne({ email: user.email });
-  console.log("Email Failed, User Deleted. Error:", emailError.message);
-  console.log("Full Error:", emailError); 
-  return res.status(500).json({ 
-    message: "Error sending email, try again.",
-    error: emailError.message 
-  });
-}
+        await User.deleteOne({ email: user.email });
+        console.log("Email Failed, User Deleted. Error:", emailError.message);
+        console.log("Full Error:", emailError);
+        return res.status(500).json({
+          message: "Error sending email, try again.",
+          error: emailError.message,
+        });
+      }
     }
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 };
-
 
 exports.verifyEmail = async (req, res) => {
   try {
@@ -118,7 +121,7 @@ exports.verifyEmail = async (req, res) => {
     const user = await User.findOne({
       email,
       otp,
-      otpExpires: { $gt: Date.now() }
+      otpExpires: { $gt: Date.now() },
     });
 
     if (!user) {
@@ -132,7 +135,7 @@ exports.verifyEmail = async (req, res) => {
 
     res.status(200).json({
       status: "success",
-      message: "Email Verified Successfully! You can now login."
+      message: "Email Verified Successfully! You can now login.",
     });
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -149,10 +152,14 @@ exports.login = async (req, res) => {
       return res.status(401).json({ message: "Invalid email or password" });
     }
     if (!user.isVerified) {
-      return res.status(403).json({ message: "Please verify your email before logging in." });
+      return res
+        .status(403)
+        .json({ message: "Please verify your email before logging in." });
     }
     if (user.isBanned) {
-      return res.status(403).json({ message: "Your account has been suspended. Contact support." });
+      return res
+        .status(403)
+        .json({ message: "Your account has been suspended. Contact support." });
     }
 
     // Generate both access and refresh tokens
@@ -211,7 +218,9 @@ exports.refreshToken = async (req, res) => {
     try {
       decoded = jwt.verify(refreshToken, process.env.JWT_SECRET);
     } catch (err) {
-      return res.status(401).json({ message: "Invalid or expired refresh token" });
+      return res
+        .status(401)
+        .json({ message: "Invalid or expired refresh token" });
     }
 
     // Check if token type is refresh
@@ -301,75 +310,69 @@ exports.updateProfile = async (req, res) => {
     }
 
     res.json(userObj);
-    
   } catch (error) {
     res.status(400).json({ message: error.message });
   }
 };
 //forget password otp
 
-
-
 exports.forgotPassword = async (req, res, next) => {
-    try {
-        const { email } = req.body;
-        const user = await User.findOne({ email });
+  try {
+    const { email } = req.body;
+    const user = await User.findOne({ email });
 
-        if (!user) {
-            return res.status(404).json({ message: "User not found" });
-        }
-
-   
-        const otpCode = Math.floor(1000 + Math.random() * 9000).toString();
-        user.otp = crypto.createHash('sha256').update(otpCode).digest('hex');
-        user.otpExpires = Date.now() + 10 * 60 * 1000;
-
-        await user.save({ validateBeforeSave: false });
-
-        
-        await sendEmail({
-    email: user.email,
-    subject: "Your Password Reset Code",
-    template: "otpEmail",
-    data: { 
-        name: user.firstName, 
-        otp: otpCode 
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
     }
-});
 
-        res.status(200).json({ message: "OTP sent to your email!" });
+    const otpCode = Math.floor(1000 + Math.random() * 9000).toString();
+    user.otp = crypto.createHash("sha256").update(otpCode).digest("hex");
+    user.otpExpires = Date.now() + 10 * 60 * 1000;
 
-    } catch (error) {
-        
-        res.status(500).json({ message: error.message });
-    }
+    await user.save({ validateBeforeSave: false });
+
+    await sendEmail({
+      email: user.email,
+      subject: "Your Password Reset Code",
+      template: "otpEmail",
+      data: {
+        name: user.firstName,
+        otp: otpCode,
+      },
+    });
+
+    res.status(200).json({ message: "OTP sent to your email!" });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
 };
 
-
 exports.resetPassword = async (req, res) => {
-    try {
-        const { email, otp, newPassword } = req.body;
-        const hashedOtp = crypto.createHash('sha256').update(otp).digest('hex');
+  try {
+    const { email, otp, newPassword } = req.body;
+    const hashedOtp = crypto.createHash("sha256").update(otp).digest("hex");
 
-        const user = await User.findOne({
-            email,
-            otp: hashedOtp,
-            otpExpires: { $gt: Date.now() }
-        });
+    const user = await User.findOne({
+      email,
+      otp: hashedOtp,
+      otpExpires: { $gt: Date.now() },
+    });
 
-        if (!user) {
-            return res.status(400).json({ message: "Invalid OTP or it has expired!" });
-        }
-
-        user.password = newPassword; 
-        user.otp = undefined;
-        user.otpExpires = undefined;
-        await user.save();
-
-        res.status(200).json({ message: "Password updated successfully!" });
-    } catch (error) {
-        res.status(500).json({ message: error.message });
+    if (!user) {
+      return res
+        .status(400)
+        .json({ message: "Invalid OTP or it has expired!" });
     }
+
+    user.password = newPassword;
+    user.otp = undefined;
+    user.otpExpires = undefined;
+    await user.save();
+
+    res.status(200).json({ message: "Password updated successfully!" });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
 };
 // @desc    Update FCM Token for Push Notifications
 // @route   PATCH /api/users/update-fcm-token
@@ -548,7 +551,7 @@ exports.makeReceiveRequest = async (req, res) => {
     newRequest.blockIndex = blockIndex;
     await newRequest.save();
 
-    // ── Urgent broadcast: notify nearby available donors via $near ──────────
+    // ── Urgent broadcast: notify nearby available donors ───────────────────
     if (newRequest.isUrgent && newRequest.location?.coordinates?.length === 2) {
       const [lng, lat] = newRequest.location.coordinates;
       const MAX_DISTANCE_M = 15000; // 15 km
@@ -561,17 +564,16 @@ exports.makeReceiveRequest = async (req, res) => {
           },
         },
         isAvailable: true,
-      }).select("_id fcmToken"); // ✨ Fetch FCM tokens too
+      }).select("_id fcmToken");
 
       if (nearbyDonors.length > 0) {
         const notifications = nearbyDonors.map((donor) => ({
           userId: donor._id,
-          objective: `🚨 Urgent blood request nearby: ${newRequest.bloodType} needed. Can you help?`,
+          objective: `Urgent blood request nearby: ${newRequest.bloodType} needed. Can you help?`,
           requestId: newRequest._id,
         }));
         await Notification.insertMany(notifications);
 
-        // Broadcast real push notifications via Firebase
         const fcmTokens = nearbyDonors
           .map((donor) => donor.fcmToken)
           .filter((token) => token && token.trim() !== "");
@@ -579,8 +581,41 @@ exports.makeReceiveRequest = async (req, res) => {
         if (fcmTokens.length > 0) {
           await NotificationService.sendMulticastPushNotification(
             fcmTokens,
-            "🚨 Urgent Blood Request Nearby!",
-            `Someone within 15km needs ${req.body.bloodType} blood urgently. Please check the app to respond.`,
+            "Urgent Blood Request Nearby!",
+            `Someone within 15km needs ${newRequest.bloodType} blood urgently. Please check the app.`,
+          );
+        }
+      }
+
+      // ── Also notify all verified nearby hospitals ───────────────────────
+      const Hospital = require("../models/hospital.model");
+      const nearbyHospitals = await Hospital.find({
+        isVerified: true,
+        location: {
+          $near: {
+            $geometry: { type: "Point", coordinates: [lng, lat] },
+            $maxDistance: MAX_DISTANCE_M * 2, // 30 km radius for hospitals
+          },
+        },
+      }).select("_id fcmToken");
+
+      if (nearbyHospitals.length > 0) {
+        const hospitalNotifications = nearbyHospitals.map((h) => ({
+          hospitalId: h._id,
+          objective: `Urgent receive request submitted nearby: ${newRequest.bloodType} blood needed urgently.`,
+          requestId: newRequest._id,
+        }));
+        await Notification.insertMany(hospitalNotifications);
+
+        const hospitalFcmTokens = nearbyHospitals
+          .map((h) => h.fcmToken)
+          .filter((t) => t && t.trim() !== "");
+
+        if (hospitalFcmTokens.length > 0) {
+          await NotificationService.sendMulticastPushNotification(
+            hospitalFcmTokens,
+            "Urgent Blood Request In Your Area",
+            `An urgent ${newRequest.bloodType} blood receive request was submitted near your location.`,
           );
         }
       }
@@ -794,6 +829,9 @@ exports.updateMedicalRecord = async (req, res) => {
 
 // @desc    Get eligibility status for logged-in user (blood + plasma)
 // @route   GET /api/users/eligibility
+// NOTE: Eligibility is ALWAYS computed live from the current medical record +
+//       current date, so time-based rules (56-day interval) automatically
+//       update without any explicit DB write.
 exports.getEligibilityStatus = async (req, res) => {
   try {
     const record = await MedicalRecord.findOne({ userId: req.user._id });
@@ -802,18 +840,41 @@ exports.getEligibilityStatus = async (req, res) => {
         message: "No medical record found. Complete your health profile first.",
       });
 
+    // Live calculation — always uses today's date so interval-based rules
+    // (e.g. 56-day blood donation wait) automatically unlock when time passes
+    const { checkFullEligibility } = require("../utils/eligibility");
+    const live = checkFullEligibility(record);
+
+    // Persist the freshly computed values back to the record so the dashboard
+    // stats also stay in sync (fire-and-forget, no need to await)
+    const changed =
+      record.bloodEligible !== live.blood.eligible ||
+      record.plasmaEligible !== live.plasma.eligible;
+    if (changed) {
+      record.bloodEligible = live.blood.eligible;
+      record.bloodEligibilityReason = live.blood.reason;
+      record.nextBloodEligibleDate = live.blood.nextEligibleDate || null;
+      record.plasmaEligible = live.plasma.eligible;
+      record.plasmaEligibilityReason = live.plasma.reason;
+      record.plasmaAllowedVolumeML = live.plasma.allowedVolumeML || null;
+      record.nextPlasmaEligibleDate = live.plasma.nextEligibleDate || null;
+      record.save().catch(() => {}); // background save, don't block response
+    }
+
     res.json({
       blood: {
-        eligible: record.bloodEligible,
-        reason: record.bloodEligibilityReason,
-        nextEligibleDate: record.nextBloodEligibleDate,
+        eligible: live.blood.eligible,
+        reason: live.blood.reason,
+        nextEligibleDate: live.blood.nextEligibleDate,
       },
       plasma: {
-        eligible: record.plasmaEligible,
-        reason: record.plasmaEligibilityReason,
-        allowedVolumeML: record.plasmaAllowedVolumeML,
-        nextEligibleDate: record.nextPlasmaEligibleDate,
+        eligible: live.plasma.eligible,
+        reason: live.plasma.reason,
+        allowedVolumeML: live.plasma.allowedVolumeML,
+        nextEligibleDate: live.plasma.nextEligibleDate,
       },
+      lastBloodDonationDate: record.lastBloodDonationDate,
+      lastPlasmaDonationDate: record.lastPlasmaDonationDate,
     });
   } catch (error) {
     res.status(500).json({ message: error.message });

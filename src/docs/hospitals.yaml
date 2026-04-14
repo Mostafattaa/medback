@@ -8,9 +8,9 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/RegisterHospitalRequest'
+              $ref: "#/components/schemas/RegisterHospitalRequest"
       responses:
-        '201':
+        "201":
           description: Hospital registered. Awaiting admin verification before login is allowed.
           content:
             application/json:
@@ -19,7 +19,7 @@ paths:
                 properties:
                   message: { type: string }
                   hospital: { type: object }
-        '400':
+        "400":
           description: Validation error
 
   /api/hospital/login:
@@ -31,9 +31,9 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/LoginRequest'
+              $ref: "#/components/schemas/LoginRequest"
       responses:
-        '200':
+        "200":
           description: Login successful
           content:
             application/json:
@@ -41,11 +41,19 @@ paths:
                 type: object
                 properties:
                   hospital: { type: object }
-                  accessToken: { type: string, description: "Short-lived access token (15 minutes)" }
-                  refreshToken: { type: string, description: "Long-lived refresh token (30 days)" }
-        '401':
+                  accessToken:
+                    {
+                      type: string,
+                      description: "Short-lived access token (15 minutes)",
+                    }
+                  refreshToken:
+                    {
+                      type: string,
+                      description: "Long-lived refresh token (30 days)",
+                    }
+        "401":
           description: Invalid credentials
-        '403':
+        "403":
           description: Hospital not yet verified by admin
 
   /api/hospital/logout:
@@ -55,12 +63,12 @@ paths:
       security:
         - bearerAuth: []
       responses:
-        '200':
+        "200":
           description: Logged out successfully
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MessageResponse'
+                $ref: "#/components/schemas/MessageResponse"
 
   /api/hospital/refresh-token:
     post:
@@ -71,17 +79,17 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/RefreshTokenRequest'
+              $ref: "#/components/schemas/RefreshTokenRequest"
       responses:
-        '200':
+        "200":
           description: New access token generated
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/RefreshTokenResponse'
-        '400':
+                $ref: "#/components/schemas/RefreshTokenResponse"
+        "400":
           description: Refresh token is required
-        '401':
+        "401":
           description: Invalid or expired refresh token
 
   /api/hospital/me:
@@ -91,9 +99,9 @@ paths:
       security:
         - bearerAuth: []
       responses:
-        '200':
+        "200":
           description: Hospital profile
-        '404':
+        "404":
           description: Hospital not found
 
   /api/hospital/profile:
@@ -121,7 +129,7 @@ paths:
                     coordinates: { type: array, items: { type: number } }
                     address: { type: string }
       responses:
-        '200':
+        "200":
           description: Updated hospital profile
 
   /api/hospital/dashboard-stats:
@@ -131,7 +139,7 @@ paths:
       security:
         - bearerAuth: []
       responses:
-        '200':
+        "200":
           description: Stats for requests, appointments, inventory, notifications
 
   /api/hospital/requests:
@@ -154,7 +162,7 @@ paths:
           name: isUrgent
           schema: { type: boolean }
       responses:
-        '200':
+        "200":
           description: Donation and receive request lists with totals
 
   /api/hospital/requests/{type}/{id}:
@@ -173,9 +181,9 @@ paths:
           required: true
           schema: { type: string }
       responses:
-        '200':
+        "200":
           description: Request detail
-        '404':
+        "404":
           description: Request not found
 
   /api/hospital/review-request/{type}/{id}:
@@ -205,9 +213,9 @@ paths:
                   type: string
                   enum: [Approved, Rejected, Matched, Completed, Cancelled]
       responses:
-        '200':
+        "200":
           description: Request reviewed
-        '404':
+        "404":
           description: Request not found
 
   /api/hospital/matched-donors:
@@ -231,9 +239,9 @@ paths:
           name: lng
           schema: { type: number, example: 31.24 }
       responses:
-        '200':
+        "200":
           description: List of matched donors
-        '400':
+        "400":
           description: bloodType is required
 
   /api/hospital/requests/{type}/{id}/assign-donor:
@@ -261,9 +269,9 @@ paths:
               properties:
                 donorId: { type: string }
       responses:
-        '200':
+        "200":
           description: Donor assigned
-        '404':
+        "404":
           description: Request or donor not found
 
   /api/hospital/users/{userId}/availability:
@@ -287,9 +295,9 @@ paths:
               properties:
                 isAvailable: { type: boolean }
       responses:
-        '200':
+        "200":
           description: Availability updated
-        '404':
+        "404":
           description: User not found
 
   /api/hospital/schedule:
@@ -310,7 +318,7 @@ paths:
                 date: { type: string, format: date-time }
                 notes: { type: string }
       responses:
-        '201':
+        "201":
           description: Appointment scheduled
 
   /api/hospital/appointments/{id}/complete:
@@ -324,10 +332,19 @@ paths:
           name: id
           required: true
           schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                donationType:
+                  { type: string, enum: ["blood", "plasma"], default: "blood" }
       responses:
-        '200':
+        "200":
           description: Appointment completed
-        '404':
+        "404":
           description: Appointment not found
 
   /api/hospital/appointments/{id}/reschedule:
@@ -351,9 +368,9 @@ paths:
               properties:
                 date: { type: string, format: date-time }
       responses:
-        '200':
+        "200":
           description: Appointment rescheduled
-        '404':
+        "404":
           description: Appointment not found
 
   /api/hospital/donations/history:
@@ -373,7 +390,7 @@ paths:
           name: to
           schema: { type: string, format: date }
       responses:
-        '200':
+        "200":
           description: Donation history list
 
   /api/hospital/inventory:
@@ -387,9 +404,9 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/InventoryBody'
+              $ref: "#/components/schemas/InventoryBody"
       responses:
-        '201':
+        "201":
           description: Inventory entry created
     get:
       tags: [Blood Inventory]
@@ -397,7 +414,7 @@ paths:
       security:
         - bearerAuth: []
       responses:
-        '200':
+        "200":
           description: List of inventory entries
 
   /api/hospital/inventory/{id}:
@@ -416,11 +433,11 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/InventoryBody'
+              $ref: "#/components/schemas/InventoryBody"
       responses:
-        '200':
+        "200":
           description: Inventory entry updated
-        '404':
+        "404":
           description: Entry not found
 
   /api/hospital/inventory-report:
@@ -430,7 +447,7 @@ paths:
       security:
         - bearerAuth: []
       responses:
-        '200':
+        "200":
           description: Inventory report document
 
   /api/hospital/send-alert:
@@ -444,9 +461,9 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/EmergencyAlertBody'
+              $ref: "#/components/schemas/EmergencyAlertBody"
       responses:
-        '201':
+        "201":
           description: Alert created and users notified
           content:
             application/json:
@@ -463,7 +480,7 @@ paths:
       security:
         - bearerAuth: []
       responses:
-        '200':
+        "200":
           description: List of hospital notifications
 
   /api/hospital/notifications/{id}/read:
@@ -478,7 +495,7 @@ paths:
           required: true
           schema: { type: string }
       responses:
-        '200':
+        "200":
           description: Notification marked as read
-        '404':
+        "404":
           description: Notification not found

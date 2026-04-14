@@ -42,7 +42,8 @@ exports.loginHospital = async (req, res) => {
     }
     if (!hospital.isVerified) {
       return res.status(403).json({
-        message: "Your hospital account is pending admin verification. You will be notified once approved.",
+        message:
+          "Your hospital account is pending admin verification. You will be notified once approved.",
       });
     }
 
@@ -54,8 +55,8 @@ exports.loginHospital = async (req, res) => {
     hospital.refreshToken = refreshToken;
     await hospital.save({ validateBeforeSave: false });
 
-    res.json({ 
-      hospital, 
+    res.json({
+      hospital,
       accessToken,
       refreshToken,
     });
@@ -99,7 +100,9 @@ exports.refreshHospitalToken = async (req, res) => {
     try {
       decoded = jwt.verify(refreshToken, process.env.JWT_SECRET);
     } catch (err) {
-      return res.status(401).json({ message: "Invalid or expired refresh token" });
+      return res
+        .status(401)
+        .json({ message: "Invalid or expired refresh token" });
     }
 
     // Check if token type is refresh
@@ -269,22 +272,25 @@ exports.reviewRequest = async (req, res) => {
     let request;
 
     if (type === "donation") {
-      request = await DonationRequest.findByIdAndUpdate(
-        id,
-        { status, reviewedBy: req.hospital._id },
-        { new: true },
-      );
+      request = await DonationRequest.findById(id);
     } else if (type === "receive") {
-      request = await ReceiveRequest.findByIdAndUpdate(
-        id,
-        { status, reviewedBy: req.hospital._id },
-        { new: true },
-      );
+      request = await ReceiveRequest.findById(id);
     } else {
       return res.status(400).json({ message: "Invalid request type" });
     }
 
     if (!request) return res.status(404).json({ message: "Request not found" });
+
+    // Guard: only Pending requests can be reviewed
+    if (request.status !== "Pending") {
+      return res.status(400).json({
+        message: `This request has already been processed with status "${request.status}". No further action can be taken.`,
+        currentStatus: request.status,
+      });
+    }
+
+    request.status = status;
+    request.reviewedBy = req.hospital._id;
 
     // Record on blockchain
     const { txHash, blockIndex } = blockchainService.recordReview(
@@ -544,6 +550,7 @@ exports.scheduleAppointment = async (req, res) => {
 
 // @desc    Mark appointment as completed (donation confirmed)
 // @route   PATCH /api/hospitals/appointments/:id/complete
+// @body    { donationType: "blood" | "plasma" }  (defaults to "blood")
 exports.completeAppointment = async (req, res) => {
   try {
     const appointment = await Appointment.findOneAndUpdate(
@@ -554,19 +561,29 @@ exports.completeAppointment = async (req, res) => {
     if (!appointment)
       return res.status(404).json({ message: "Appointment not found" });
 
-    // Update donor medical record — logs donation date, recalculates eligibility
-    await MedicalRecord.findOne({ userId: appointment.userId }).then(
-      async (record) => {
-        if (record) await record.recordBloodDonation();
-      },
-    );
+    // Determine donation type — default to blood
+    const donationType =
+      req.body.donationType === "plasma" ? "plasma" : "blood";
 
-    // Mark donor unavailable for 56 days interval period
-    await User.findByIdAndUpdate(appointment.userId, { isAvailable: false });
+    // Update donor medical record — sets last donation date + recalculates eligibility
+    const record = await MedicalRecord.findOne({ userId: appointment.userId });
+    if (record) {
+      if (donationType === "plasma") {
+        await record.recordPlasmaDonation();
+      } else {
+        await record.recordBloodDonation();
+      }
+    }
+
+    // For blood donations: mark donor unavailable (56-day rest period)
+    // For plasma donations: donor can still be available (7-day wait only)
+    if (donationType === "blood") {
+      await User.findByIdAndUpdate(appointment.userId, { isAvailable: false });
+    }
 
     await Notification.create({
       userId: appointment.userId,
-      objective: `Your donation appointment on ${new Date(appointment.date).toDateString()} has been completed. Thank you!`,
+      objective: `Your ${donationType} donation appointment on ${new Date(appointment.date).toDateString()} has been completed. Thank you for saving lives!`,
       appointmentId: appointment._id,
     });
 
@@ -611,7 +628,9 @@ exports.rescheduleAppointment = async (req, res) => {
 // @route   GET /api/hospitals/appointments
 exports.getHospitalAppointments = async (req, res) => {
   try {
-    const appointments = await Appointment.find({ scheduledBy: req.hospital._id })
+    const appointments = await Appointment.find({
+      scheduledBy: req.hospital._id,
+    })
       .populate("userId", "firstName lastName email phone")
       .sort({ date: -1 });
     res.json(appointments);
@@ -778,7 +797,7 @@ exports.sendAlert = async (req, res) => {
       };
     }
 
-    const nearbyUsers = await User.find(userQuery).select("_id fcmToken"); 
+    const nearbyUsers = await User.find(userQuery).select("_id fcmToken");
 
     if (nearbyUsers.length > 0) {
       const notifications = nearbyUsers.map((u) => ({
@@ -802,19 +821,20 @@ exports.sendAlert = async (req, res) => {
         );
       }
 
-      console.log(`Notified ${nearbyUsers.length} users (${fcmTokens.length} push notifications sent).`);
+      console.log(
+        `Notified ${nearbyUsers.length} users (${fcmTokens.length} push notifications sent).`,
+      );
     }
 
-    res.status(201).json({ 
-      alert: newAlert, 
-      notifiedUsers: nearbyUsers.length 
+    res.status(201).json({
+      alert: newAlert,
+      notifiedUsers: nearbyUsers.length,
     });
-
   } catch (error) {
     console.error("Error in sendAlert:", error.message);
     res.status(400).json({ message: error.message });
   }
-}; 
+};
 // ─────────────────────────────────────────────────────────────────────────────
 // DASHBOARD STATS
 // ─────────────────────────────────────────────────────────────────────────────
@@ -911,7 +931,8 @@ exports.generateInventoryReport = async (req, res) => {
       bloodType: item.bloodType,
       availableBags: item.availableBags,
       requiredBags: item.requiredBags,
-      status: item.availableBags >= item.requiredBags ? "Sufficient" : "Low Stock",
+      status:
+        item.availableBags >= item.requiredBags ? "Sufficient" : "Low Stock",
     }));
 
     const report = await Report.create({
