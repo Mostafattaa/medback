@@ -208,6 +208,7 @@ const checkFullEligibility = (record) => ({
   plasma: checkPlasmaEligibility(record),
 });
 
+
 module.exports = {
   checkBloodEligibility,
   checkPlasmaEligibility,
