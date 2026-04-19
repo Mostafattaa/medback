@@ -19,6 +19,7 @@ const {
   getRequests,
   getRequestById,
   reviewRequest,
+  getFulfillmentOptions,
 
   // Matching
   getMatchedDonors,
@@ -92,6 +93,7 @@ router.get("/dashboard-stats", getDashboardStats);
 // Requests — list & detail
 router.get("/requests", getRequests);
 router.get("/requests/:type/:id", getRequestById);
+router.get("/requests/receive/:id/fulfillment-options", getFulfillmentOptions);
 
 // Requests — review (approve / deny)
 router.patch("/review-request/:type/:id", reviewRequest);

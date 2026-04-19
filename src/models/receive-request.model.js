@@ -52,6 +52,12 @@ const receiveRequestSchema = new mongoose.Schema(
       ref: "Hospital",
     },
 
+    // Fulfillment method used when approving
+    fulfillmentMethod: {
+      type: String,
+      enum: ["inventory", "donor", "alert"],
+    },
+
     // Blockchain
     blockchainTxHash: { type: String },
     blockIndex: { type: Number },

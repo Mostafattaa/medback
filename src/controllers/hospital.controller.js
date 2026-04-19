@@ -275,6 +275,138 @@ exports.getRequestById = async (req, res) => {
   }
 };
 
+// @desc    Get fulfillment options for a receive request
+// @route   GET /api/hospitals/requests/receive/:id/fulfillment-options
+exports.getFulfillmentOptions = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const request = await ReceiveRequest.findById(id);
+
+    if (!request) {
+      return res.status(404).json({ message: "Request not found" });
+    }
+
+    if (request.status !== "Pending") {
+      return res.status(400).json({ 
+        message: "Fulfillment options only available for pending requests" 
+      });
+    }
+
+    const bloodType = request.bloodType;
+    const hospital = await Hospital.findById(req.hospital._id);
+
+    // Option 1: Check Inventory
+    const inventory = await BloodInventory.findOne({
+      hospitalId: req.hospital._id,
+      bloodType,
+    });
+    const hasInventory = inventory && inventory.availableBags > 0;
+
+    // Option 2: Check Donors
+    const { getBloodReceiveFrom } = require("../utils/compatibility");
+    const compatibleTypes = getBloodReceiveFrom(bloodType);
+    
+    let eligibleDonors = [];
+    if (hospital.location?.coordinates) {
+      const userFilter = {
+        isAvailable: true,
+        role: "User",
+        location: {
+          $near: {
+            $geometry: hospital.location,
+            $maxDistance: 30000, // 30km
+          },
+        },
+      };
+
+      const candidateUsers = await User.find(userFilter).select("_id location");
+      const userIds = candidateUsers.map((u) => u._id);
+
+      const eligibleRecords = await MedicalRecord.find({
+        userId: { $in: userIds },
+        bloodEligible: true,
+        bloodType: { $in: compatibleTypes },
+      }).select("userId");
+
+      eligibleDonors = eligibleRecords.map((r) => {
+        const user = candidateUsers.find((u) => u._id.toString() === r.userId.toString());
+        return {
+          userId: r.userId,
+          location: user?.location,
+        };
+      });
+    }
+
+    const hasDonors = eligibleDonors.length > 0;
+    const nearbyDonors = eligibleDonors.filter((d) => {
+      if (!d.location?.coordinates || !hospital.location?.coordinates) return false;
+      // Calculate distance (simplified - within 15km)
+      const distance = calculateDistance(
+        hospital.location.coordinates,
+        d.location.coordinates
+      );
+      return distance < 15000;
+    }).length;
+
+    // Option 3: Alert (always available)
+    let potentialDonors = 0;
+    if (hospital.location?.coordinates) {
+      potentialDonors = await User.countDocuments({
+        role: "User",
+        location: {
+          $near: {
+            $geometry: hospital.location,
+            $maxDistance: 20000, // 20km
+          },
+        },
+      });
+    }
+
+    res.json({
+      requestId: id,
+      bloodType,
+      options: {
+        inventory: {
+          available: hasInventory,
+          bags: inventory?.availableBags || 0,
+          recommended: hasInventory && request.isUrgent,
+        },
+        donor: {
+          available: hasDonors,
+          count: eligibleDonors.length,
+          nearby: nearbyDonors,
+          recommended: hasDonors && !hasInventory,
+        },
+        alert: {
+          available: true,
+          potentialCount: potentialDonors,
+          recommended: !hasInventory && !hasDonors,
+        },
+      },
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// Helper: Calculate distance between two coordinates (in meters)
+function calculateDistance(coords1, coords2) {
+  const [lon1, lat1] = coords1;
+  const [lon2, lat2] = coords2;
+  const R = 6371e3; // Earth radius in meters
+  const φ1 = (lat1 * Math.PI) / 180;
+  const φ2 = (lat2 * Math.PI) / 180;
+  const Δφ = ((lat2 - lat1) * Math.PI) / 180;
+  const Δλ = ((lon2 - lon1) * Math.PI) / 180;
+
+  const a =
+    Math.sin(Δφ / 2) * Math.sin(Δφ / 2) +
+    Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) * Math.sin(Δλ / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+
+  return R * c;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // REQUESTS — REVIEW (approve / deny)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -284,7 +416,7 @@ exports.getRequestById = async (req, res) => {
 exports.reviewRequest = async (req, res) => {
   try {
     const { type, id } = req.params;
-    const { status } = req.body;
+    const { status, fulfillmentMethod, donorId, appointmentDate, alertRadius } = req.body;
     let request;
 
     if (type === "donation") {
@@ -305,28 +437,34 @@ exports.reviewRequest = async (req, res) => {
       });
     }
 
-    // INVENTORY CHECK: For receive requests being approved, check if blood type is available
+    // Handle receive request approval with fulfillment methods
     if (type === "receive" && status === "Approved") {
-      const inventory = await BloodInventory.findOne({
-        hospitalId: req.hospital._id,
-        bloodType: request.bloodType,
-      });
-
-      if (!inventory || inventory.availableBags <= 0) {
-        return res.status(400).json({
-          message: `Cannot approve: ${request.bloodType} blood is not available in inventory. Please update inventory or send an emergency alert to find donors.`,
-          bloodType: request.bloodType,
-          availableBags: inventory?.availableBags || 0,
-          inventoryMissing: !inventory,
+      if (fulfillmentMethod === "inventory") {
+        // Approve with inventory
+        const result = await approveWithInventory(request, req.hospital);
+        return res.json(result);
+      } else if (fulfillmentMethod === "donor") {
+        // Approve with donor assignment - use existing function
+        if (!donorId || !appointmentDate) {
+          return res.status(400).json({ 
+            message: "donorId and appointmentDate required for donor fulfillment" 
+          });
+        }
+        // Call the existing function directly
+        req.body = { donorId, requestId: id, appointmentDate };
+        return await exports.assignDonorToReceiveRequest(req, res);
+      } else if (fulfillmentMethod === "alert") {
+        // Approve with emergency alert
+        const result = await approveWithAlert(request, req.hospital, alertRadius);
+        return res.json(result);
+      } else {
+        return res.status(400).json({ 
+          message: "fulfillmentMethod required for receive request approval (inventory, donor, or alert)" 
         });
       }
-
-      // Deduct one bag from inventory when approving
-      inventory.availableBags -= 1;
-      inventory.lastUpdate = Date.now();
-      await inventory.save();
     }
 
+    // Standard approval for donation requests or rejection
     request.status = status;
     request.reviewedBy = req.hospital._id;
 
@@ -356,6 +494,138 @@ exports.reviewRequest = async (req, res) => {
     res.status(400).json({ message: error.message });
   }
 };
+
+// Helper: Approve with inventory
+async function approveWithInventory(request, hospital) {
+  const inventory = await BloodInventory.findOne({
+    hospitalId: hospital._id,
+    bloodType: request.bloodType,
+  });
+
+  if (!inventory || inventory.availableBags <= 0) {
+    throw new Error(`Cannot approve: ${request.bloodType} blood is not available in inventory.`);
+  }
+
+  // Deduct one bag from inventory
+  inventory.availableBags -= 1;
+  inventory.lastUpdate = Date.now();
+  await inventory.save();
+
+  // Update request
+  request.status = "Approved";
+  request.reviewedBy = hospital._id;
+  request.fulfillmentMethod = "inventory";
+
+  // Record on blockchain
+  const { txHash, blockIndex } = blockchainService.recordReview(
+    request,
+    hospital,
+    "Approved",
+    "receive",
+  );
+  request.blockchainTxHash = txHash;
+  request.blockIndex = blockIndex;
+  await request.save();
+
+  // Notify patient
+  if (request.userId) {
+    await Notification.create({
+      userId: request.userId,
+      objective: `Your blood request has been approved! ${request.bloodType} blood is ready for pickup at ${hospital.name}.`,
+      requestId: request._id,
+    });
+  }
+
+  return {
+    message: "Request approved with inventory",
+    request,
+    fulfillmentMethod: "inventory",
+    inventoryUpdated: true,
+    newInventoryLevel: inventory.availableBags,
+  };
+}
+
+// Helper: Approve with emergency alert
+async function approveWithAlert(request, hospital, radiusKm = 20) {
+  // Update request
+  request.status = "Approved";
+  request.reviewedBy = hospital._id;
+  request.fulfillmentMethod = "alert";
+
+  // Record on blockchain
+  const { txHash, blockIndex } = blockchainService.recordReview(
+    request,
+    hospital,
+    "Approved",
+    "receive",
+  );
+  request.blockchainTxHash = txHash;
+  request.blockIndex = blockIndex;
+  await request.save();
+
+  // Create emergency alert
+  const alert = await EmergencyAlert.create({
+    hospitalId: hospital._id,
+    bloodType: request.bloodType,
+    requiredBags: 1,
+    location: hospital.location,
+    radiusKm,
+  });
+
+  // Find nearby donors
+  let nearbyDonors = [];
+  if (hospital.location?.coordinates) {
+    nearbyDonors = await User.find({
+      location: {
+        $near: {
+          $geometry: hospital.location,
+          $maxDistance: radiusKm * 1000,
+        },
+      },
+      role: "User",
+      isAvailable: true,
+    }).select("_id fcmToken");
+  }
+
+  // Notify all nearby donors
+  if (nearbyDonors.length > 0) {
+    const notifications = nearbyDonors.map((donor) => ({
+      userId: donor._id,
+      objective: `URGENT: ${hospital.name} needs ${request.bloodType} blood! Can you help?`,
+      alertId: alert._id,
+      requestId: request._id,
+    }));
+    await Notification.insertMany(notifications);
+
+    // Send push notifications
+    const fcmTokens = nearbyDonors.map((d) => d.fcmToken).filter((t) => t);
+    if (fcmTokens.length > 0) {
+      await NotificationService.sendMulticastPushNotification(
+        fcmTokens,
+        "Emergency Blood Alert!",
+        `${hospital.name} urgently needs ${request.bloodType} blood.`,
+        { alertId: alert._id.toString(), requestId: request._id.toString() },
+      );
+    }
+  }
+
+  // Notify patient
+  if (request.userId) {
+    await Notification.create({
+      userId: request.userId,
+      objective: `Your blood request has been approved. ${hospital.name} is searching for ${request.bloodType} donors. You'll be notified when a donor is found.`,
+      requestId: request._id,
+    });
+  }
+
+  return {
+    message: "Request approved with emergency alert",
+    request,
+    fulfillmentMethod: "alert",
+    donorsNotified: nearbyDonors.length,
+    alertId: alert._id,
+  };
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // MATCHING
@@ -1174,29 +1444,41 @@ exports.assignDonorToReceiveRequest = async (req, res) => {
     await request.save();
 
     // Create appointment for the donor
-    const appointment = await Appointment.create({
+    const donorAppointment = await Appointment.create({
       userId: donorId,
       date: appointmentDate,
-      notes: notes || `Donation for receive request - ${request.bloodType} needed`,
+      notes: notes || `Blood donation for ${request.bloodType} receive request`,
       status: "Scheduled",
       scheduledBy: req.hospital._id,
     });
+
+    // Create appointment for the patient (requester) if exists
+    let patientAppointment = null;
+    if (request.userId) {
+      patientAppointment = await Appointment.create({
+        userId: request.userId._id,
+        date: appointmentDate,
+        notes: notes || `Blood transfusion appointment - ${request.bloodType} from matched donor`,
+        status: "Scheduled",
+        scheduledBy: req.hospital._id,
+      });
+    }
 
     // Notify the donor
     await Notification.create({
       userId: donorId,
       objective: `You have been matched to donate ${request.bloodType} blood. Appointment scheduled for ${new Date(appointmentDate).toDateString()} at ${req.hospital.name}.`,
-      appointmentId: appointment._id,
+      appointmentId: donorAppointment._id,
       requestId: request._id,
     });
 
     // Notify the patient (requester)
-    if (request.userId) {
+    if (request.userId && patientAppointment) {
       await Notification.create({
         userId: request.userId._id,
         objective: `A donor has been matched for your ${request.bloodType} blood request! Appointment scheduled for ${new Date(appointmentDate).toDateString()}.`,
         requestId: request._id,
-        appointmentId: appointment._id,
+        appointmentId: patientAppointment._id,
       });
     }
 
@@ -1204,13 +1486,14 @@ exports.assignDonorToReceiveRequest = async (req, res) => {
     await Notification.create({
       hospitalId: req.hospital._id,
       objective: `Donor ${donor.firstName} ${donor.lastName} assigned to receive request. Appointment scheduled for ${new Date(appointmentDate).toDateString()}.`,
-      appointmentId: appointment._id,
+      appointmentId: donorAppointment._id,
     });
 
     res.status(201).json({
-      message: "Donor assigned and appointment scheduled successfully",
+      message: "Donor assigned and appointments scheduled successfully",
       request,
-      appointment,
+      donorAppointment,
+      patientAppointment,
       donor: {
         _id: donor._id,
         firstName: donor.firstName,
