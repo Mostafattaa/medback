@@ -259,6 +259,16 @@ exports.getRequestById = async (req, res) => {
     }
 
     if (!request) return res.status(404).json({ message: "Request not found" });
+
+    // Decrypt phone number if present
+    if (request.userId?.phone) {
+      try {
+        request.userId.phone = decryptPhone(request.userId.phone);
+      } catch (err) {
+        console.error("Phone decryption failed:", err.message);
+      }
+    }
+
     res.json(request);
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -293,6 +303,28 @@ exports.reviewRequest = async (req, res) => {
         message: `This request has already been processed with status "${request.status}". No further action can be taken.`,
         currentStatus: request.status,
       });
+    }
+
+    // INVENTORY CHECK: For receive requests being approved, check if blood type is available
+    if (type === "receive" && status === "Approved") {
+      const inventory = await BloodInventory.findOne({
+        hospitalId: req.hospital._id,
+        bloodType: request.bloodType,
+      });
+
+      if (!inventory || inventory.availableBags <= 0) {
+        return res.status(400).json({
+          message: `Cannot approve: ${request.bloodType} blood is not available in inventory. Please update inventory or send an emergency alert to find donors.`,
+          bloodType: request.bloodType,
+          availableBags: inventory?.availableBags || 0,
+          inventoryMissing: !inventory,
+        });
+      }
+
+      // Deduct one bag from inventory when approving
+      inventory.availableBags -= 1;
+      inventory.lastUpdate = Date.now();
+      await inventory.save();
     }
 
     request.status = status;
@@ -336,21 +368,7 @@ exports.getMatchedDonors = async (req, res) => {
   try {
     const { bloodType, maxDistanceKm = 30, lat, lng } = req.query;
 
-    if (!bloodType) {
-      return res
-        .status(400)
-        .json({ message: "bloodType query param is required" });
-    }
-
-    // Get compatible donor blood types from compatibility map
-    const compatibleTypes = getBloodReceiveFrom(bloodType);
-    if (!compatibleTypes.length) {
-      return res
-        .status(400)
-        .json({ message: `Unknown blood type: ${bloodType}` });
-    }
-
-    // Base filter: available donors with compatible blood type
+    // Base filter: available donors
     let userFilter = { isAvailable: true, role: "User" };
 
     // ── Geo filter ────────────────────────────────────────────────────────
@@ -374,13 +392,26 @@ exports.getMatchedDonors = async (req, res) => {
       "firstName lastName email phone age gender location isAvailable",
     );
 
-    // Join with MedicalRecord to verify blood type compatibility + eligibility
+    // Join with MedicalRecord to get blood type + eligibility
     const userIds = candidateUsers.map((u) => u._id);
-    const eligibleRecords = await MedicalRecord.find({
-      userId: { $in: userIds },
-      bloodType: { $in: compatibleTypes },
-      bloodEligible: true,
-    }).select("userId bloodType bloodEligible nextBloodEligibleDate");
+    
+    // Build medical record filter
+    let medicalFilter = { userId: { $in: userIds }, bloodEligible: true };
+    
+    // If bloodType specified, filter by compatible types
+    if (bloodType) {
+      const compatibleTypes = getBloodReceiveFrom(bloodType);
+      if (!compatibleTypes.length) {
+        return res
+          .status(400)
+          .json({ message: `Unknown blood type: ${bloodType}` });
+      }
+      medicalFilter.bloodType = { $in: compatibleTypes };
+    }
+
+    const eligibleRecords = await MedicalRecord.find(medicalFilter).select(
+      "userId bloodType bloodEligible nextBloodEligibleDate"
+    );
 
     const eligibleUserIds = new Set(
       eligibleRecords.map((r) => r.userId.toString()),
@@ -412,8 +443,8 @@ exports.getMatchedDonors = async (req, res) => {
       });
 
     res.json({
-      requestedBloodType: bloodType,
-      compatibleDonorTypes: compatibleTypes,
+      requestedBloodType: bloodType || "All",
+      compatibleDonorTypes: bloodType ? getBloodReceiveFrom(bloodType) : [],
       geoFiltered: hasGeo,
       count: matchedDonors.length,
       donors: matchedDonors,
@@ -1029,6 +1060,164 @@ exports.submitReceiveRequestForPatient = async (req, res) => {
     }
 
     res.status(201).json(newRequest);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+};
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DONOR TO RECEIVE REQUEST MATCHING
+// ─────────────────────────────────────────────────────────────────────────────
+
+// @desc    Get eligible receive requests for a specific donor
+// @route   GET /api/hospital/donor/:donorId/eligible-requests
+exports.getEligibleRequestsForDonor = async (req, res) => {
+  try {
+    const { donorId } = req.params;
+
+    // Get donor's medical record to find blood type
+    const medicalRecord = await MedicalRecord.findOne({ userId: donorId });
+    if (!medicalRecord) {
+      return res.status(404).json({ message: "Donor medical record not found" });
+    }
+
+    const donorBloodType = medicalRecord.bloodType;
+
+    // Import compatibility helper
+    const { getBloodDonateTo } = require("../utils/compatibility");
+    
+    // Get blood types this donor can donate to
+    const compatibleBloodTypes = getBloodDonateTo(donorBloodType);
+
+    // Find pending receive requests with compatible blood types
+    const eligibleRequests = await ReceiveRequest.find({
+      status: "Pending",
+      bloodType: { $in: compatibleBloodTypes },
+    })
+      .populate("userId", "firstName lastName email phone")
+      .populate("hospitalId", "name")
+      .sort({ isUrgent: -1, createdAt: -1 });
+
+    // Decrypt phone numbers
+    eligibleRequests.forEach(req => {
+      if (req.userId?.phone) {
+        try {
+          req.userId.phone = decryptPhone(req.userId.phone);
+        } catch {}
+      }
+    });
+
+    res.json({
+      donorBloodType,
+      compatibleBloodTypes,
+      count: eligibleRequests.length,
+      requests: eligibleRequests,
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Assign donor to receive request and schedule appointment
+// @route   POST /api/hospital/assign-donor-to-request
+exports.assignDonorToReceiveRequest = async (req, res) => {
+  try {
+    const { donorId, requestId, appointmentDate, notes } = req.body;
+
+    if (!donorId || !requestId || !appointmentDate) {
+      return res.status(400).json({ 
+        message: "donorId, requestId, and appointmentDate are required" 
+      });
+    }
+
+    // Find the receive request
+    const request = await ReceiveRequest.findById(requestId)
+      .populate("userId", "firstName lastName email");
+    
+    if (!request) {
+      return res.status(404).json({ message: "Receive request not found" });
+    }
+
+    if (request.status !== "Pending") {
+      return res.status(400).json({ 
+        message: `Request already ${request.status}. Cannot assign donor.` 
+      });
+    }
+
+    // Find the donor
+    const donor = await User.findById(donorId);
+    if (!donor) {
+      return res.status(404).json({ message: "Donor not found" });
+    }
+
+    // Verify donor is eligible
+    const donorRecord = await MedicalRecord.findOne({ userId: donorId });
+    if (!donorRecord || !donorRecord.bloodEligible) {
+      return res.status(400).json({ 
+        message: "Donor is not eligible to donate at this time" 
+      });
+    }
+
+    // Verify blood type compatibility
+    const { getBloodDonateTo } = require("../utils/compatibility");
+    const compatibleTypes = getBloodDonateTo(donorRecord.bloodType);
+    if (!compatibleTypes.includes(request.bloodType)) {
+      return res.status(400).json({ 
+        message: `Donor blood type ${donorRecord.bloodType} is not compatible with requested ${request.bloodType}` 
+      });
+    }
+
+    // Update request status to Matched
+    request.status = "Matched";
+    request.reviewedBy = req.hospital._id;
+    await request.save();
+
+    // Create appointment for the donor
+    const appointment = await Appointment.create({
+      userId: donorId,
+      date: appointmentDate,
+      notes: notes || `Donation for receive request - ${request.bloodType} needed`,
+      status: "Scheduled",
+      scheduledBy: req.hospital._id,
+    });
+
+    // Notify the donor
+    await Notification.create({
+      userId: donorId,
+      objective: `You have been matched to donate ${request.bloodType} blood. Appointment scheduled for ${new Date(appointmentDate).toDateString()} at ${req.hospital.name}.`,
+      appointmentId: appointment._id,
+      requestId: request._id,
+    });
+
+    // Notify the patient (requester)
+    if (request.userId) {
+      await Notification.create({
+        userId: request.userId._id,
+        objective: `A donor has been matched for your ${request.bloodType} blood request! Appointment scheduled for ${new Date(appointmentDate).toDateString()}.`,
+        requestId: request._id,
+        appointmentId: appointment._id,
+      });
+    }
+
+    // Also notify hospital
+    await Notification.create({
+      hospitalId: req.hospital._id,
+      objective: `Donor ${donor.firstName} ${donor.lastName} assigned to receive request. Appointment scheduled for ${new Date(appointmentDate).toDateString()}.`,
+      appointmentId: appointment._id,
+    });
+
+    res.status(201).json({
+      message: "Donor assigned and appointment scheduled successfully",
+      request,
+      appointment,
+      donor: {
+        _id: donor._id,
+        firstName: donor.firstName,
+        lastName: donor.lastName,
+        email: donor.email,
+      },
+    });
   } catch (error) {
     res.status(400).json({ message: error.message });
   }

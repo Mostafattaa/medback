@@ -24,6 +24,8 @@ const {
   getMatchedDonors,
   assignDonor,
   setUserAvailability,
+  getEligibleRequestsForDonor,
+  assignDonorToReceiveRequest,
 
   // Appointments
   scheduleAppointment,
@@ -49,9 +51,10 @@ const {
 
   // Dashboard
   getDashboardStats,
+  
+  // Hospital receive request
+  submitReceiveRequestForPatient,
 } = require("../controllers/hospital.controller");
-
-const { submitReceiveRequestForPatient } = require("../controllers/hospital.controller");
 
 
 const { protect, isHospital } = require("../middleware/auth.middleware");
@@ -95,6 +98,8 @@ router.patch("/review-request/:type/:id", reviewRequest);
 
 // Matching
 router.get("/matched-donors", getMatchedDonors);
+router.get("/donor/:donorId/eligible-requests", getEligibleRequestsForDonor);
+router.post("/assign-donor-to-request", assignDonorToReceiveRequest);
 router.patch("/requests/:type/:id/assign-donor", assignDonor);
 router.patch("/users/:userId/availability", setUserAvailability);
 
