@@ -51,6 +51,8 @@ const {
   getDashboardStats,
 } = require("../controllers/hospital.controller");
 
+const { submitReceiveRequestForPatient } = require("../controllers/hospital.controller");
+
 
 const { protect, isHospital } = require("../middleware/auth.middleware");
 
@@ -108,6 +110,9 @@ router.patch("/appointments/:id/reschedule", rescheduleAppointment);
 
 // Donation history
 router.get("/donations/history", getDonationHistory);
+
+// Hospital receive request (on behalf of patient)
+router.post("/receive-request", submitReceiveRequestForPatient);
 
 // Blood Inventory
 router.post("/inventory", addInventory);

@@ -297,3 +297,34 @@ exports.getDashboardStats = async (req, res) => {
     res.status(500).json({ message: error.message });
   }
 };
+
+// @desc    Reject a hospital with a reason
+// @route   PATCH /api/admin/hospitals/:id/reject
+exports.rejectHospital = async (req, res) => {
+  try {
+    const { reason } = req.body;
+    const hospital = await Hospital.findById(req.params.id);
+    if (!hospital) return res.status(404).json({ message: 'Hospital not found' });
+    if (hospital.isVerified) return res.status(400).json({ message: 'Hospital is already verified' });
+
+    // Send rejection email
+    const sendEmail = require('../utils/email.js');
+    try {
+      await sendEmail({
+        email: hospital.email,
+        subject: 'MedBridge — Hospital Registration Update',
+        template: 'otpEmail',
+        data: { name: hospital.name, otp: '' },
+        message: `Your hospital registration has been reviewed. Unfortunately, it was not approved at this time.\n\nReason: ${reason || 'No reason provided.'}\n\nIf you believe this is an error, please contact support.`,
+      });
+    } catch (emailErr) {
+      console.error('Rejection email failed:', emailErr.message);
+    }
+
+    await Hospital.findByIdAndDelete(req.params.id);
+
+    res.json({ message: 'Hospital rejected and notified by email' });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};

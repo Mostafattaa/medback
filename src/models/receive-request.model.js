@@ -33,7 +33,12 @@ const receiveRequestSchema = new mongoose.Schema(
       address: { type: String }, // Human-readable address (e.g. from Google Maps reverse geocode)
     },
 
-    receivedDate: { type: Date, required: true },
+    receivedDate: { type: Date },
+
+    // For hospital-submitted requests (on behalf of a patient)
+    patientName: { type: String },
+    patientPhone: { type: String },
+    notes: { type: String },
 
     status: {
       type: String,

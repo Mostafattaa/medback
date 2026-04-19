@@ -85,8 +85,8 @@ router.post("/refresh-token", refreshToken);
 router.post("/forgot-password", validate(forgotPasswordSchema), forgotPassword);
 router.post("/reset-password", validate(resetPasswordSchema), resetPassword);
 
-// Public blood board — live receive requests
-router.get("/blood-board", protect, getBloodBoard);
+// Public blood board — live receive requests (no auth required to view)
+router.get("/blood-board", getBloodBoard);
 router.post(
   "/blood-board/:id/accept",
   protect,

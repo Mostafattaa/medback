@@ -7,6 +7,7 @@ const {
   getAllHospitals,
   deleteHospital,
   verifyHospital,
+  rejectHospital,
   getAllDonationRequests,
   getAllReceiveRequests,
   updateDonationRequest,
@@ -29,6 +30,7 @@ router.patch("/users/:id/ban", toggleUserBan);
 router.get("/hospitals", getAllHospitals);
 router.delete("/hospitals/:id", deleteHospital);
 router.patch("/hospitals/:id/verify", verifyHospital);
+router.patch("/hospitals/:id/reject", rejectHospital);
 
 // Requests
 router.get("/donation-requests", getAllDonationRequests);

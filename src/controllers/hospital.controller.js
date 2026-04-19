@@ -11,6 +11,7 @@ const User = require("../models/user.model");
 const blockchainService = require("../blockchain/blockchainService");
 const { getBloodReceiveFrom } = require("../utils/compatibility");
 const NotificationService = require("../services/notification.service");
+const { decryptPhone } = require("../utils/encryption");
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AUTH
@@ -392,12 +393,16 @@ exports.getMatchedDonors = async (req, res) => {
         const record = eligibleRecords.find(
           (r) => r.userId.toString() === u._id.toString(),
         );
+        let phone = u.phone;
+        if (phone) {
+          try { phone = decryptPhone(phone); } catch {}
+        }
         return {
           _id: u._id,
           firstName: u.firstName,
           lastName: u.lastName,
           email: u.email,
-          phone: u.phone,
+          phone,
           location: u.location,
           isAvailable: u.isAvailable,
           bloodType: record?.bloodType,
@@ -961,5 +966,70 @@ exports.generateInventoryReport = async (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ message: error.message });
+  }
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// HOSPITAL RECEIVE REQUEST (on behalf of patient)
+// ─────────────────────────────────────────────────────────────────────────────
+
+// @desc    Hospital submits a receive request on behalf of a patient
+// @route   POST /api/hospital/receive-request
+exports.submitReceiveRequestForPatient = async (req, res) => {
+  try {
+    const { bloodType, isUrgent, location, patientName, patientPhone, notes } = req.body;
+
+    const newRequest = await ReceiveRequest.create({
+      bloodType,
+      isUrgent: isUrgent || false,
+      location,
+      notes,
+      patientName,
+      patientPhone,
+      hospitalId: req.hospital._id,
+      status: 'Pending',
+    });
+
+    // Record on blockchain
+    const { txHash, blockIndex } = blockchainService.recordReceiveRequest(newRequest);
+    newRequest.blockchainTxHash = txHash;
+    newRequest.blockIndex = blockIndex;
+    await newRequest.save();
+
+    // If urgent, notify nearby donors
+    if (newRequest.isUrgent && newRequest.location?.coordinates?.length === 2) {
+      const [lng, lat] = newRequest.location.coordinates;
+      const nearbyDonors = await User.find({
+        location: {
+          $near: {
+            $geometry: { type: 'Point', coordinates: [lng, lat] },
+            $maxDistance: 15000,
+          },
+        },
+        isAvailable: true,
+      }).select('_id fcmToken');
+
+      if (nearbyDonors.length > 0) {
+        const notifications = nearbyDonors.map(donor => ({
+          userId: donor._id,
+          objective: `Urgent blood request nearby from ${req.hospital.name}: ${bloodType} needed. Can you help?`,
+          requestId: newRequest._id,
+        }));
+        await Notification.insertMany(notifications);
+
+        const fcmTokens = nearbyDonors.map(d => d.fcmToken).filter(t => t && t.trim() !== '');
+        if (fcmTokens.length > 0) {
+          await NotificationService.sendMulticastPushNotification(
+            fcmTokens,
+            'Urgent Blood Request Nearby!',
+            `${req.hospital.name} needs ${bloodType} blood urgently. Please check the app.`,
+          );
+        }
+      }
+    }
+
+    res.status(201).json(newRequest);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
   }
 };
