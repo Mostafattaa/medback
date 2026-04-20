@@ -4,42 +4,61 @@ const DonationRequest = require("../models/donation-request.model");
 const ReceiveRequest = require("../models/receive-request.model");
 const Appointment = require("../models/appointment.model");
 const EmergencyAlert = require("../models/emergency-alert.model");
-
+const { decryptPhone } = require("../utils/encryption");
 // ─────────────────────────────────────────────────────────────────────────────
 // USERS
 // ─────────────────────────────────────────────────────────────────────────────
 
 // @desc    Get all users
 // @route   GET /api/admin/users
+// admin.controller.js
+
 exports.getAllUsers = async (req, res) => {
   try {
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 10;
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 10));
     const skip = (page - 1) * limit;
 
-    const users = await User.find()
-      .select("-password")
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit);
+    const [users, totalUsers] = await Promise.all([
+      User.find()
+        .select("-password")
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      User.countDocuments(),
+    ]);
 
-    const totalUsers = await User.countDocuments();
+    const decryptedUsers = users.map((user) => {
+      if (user.phone) {
+        try {
+          user.phone = decryptPhone(user.phone);
+        } catch (err) {
+          console.error(`Failed to decrypt phone for user ${user._id}:`, err.message);
+          user.phone = null;
+        }
+      }
+      return user;
+    });
 
     res.json({
-      status: 'success',
-      results: users.length,
+      status: "success",
+      results: decryptedUsers.length,
       pagination: {
         totalItems: totalUsers,
         totalPages: Math.ceil(totalUsers / limit),
-        currentPage: page
+        currentPage: page,
       },
-      data: { users }
+      data: { users: decryptedUsers },
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    res.status(500).json({
+      status: "error",
+      message: "Internal Server Error",
+      ...(process.env.NODE_ENV === "development" && { details: error.message }),
+    });
   }
 };
-
 // @desc    Delete a user
 // @route   DELETE /api/admin/users/:id
 exports.deleteUser = async (req, res) => {

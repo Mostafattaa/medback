@@ -13,37 +13,37 @@ const protect = async (req, res, next) => {
     try {
       token = req.headers.authorization.split(" ")[1];
 
-      // Check if token is blocklisted (logged out)
       const isBlocklisted = await TokenBlocklist.findOne({ token });
       if (isBlocklisted) {
-        return res
-          .status(401)
-          .json({ message: "Not authorized, token revoked" });
+        return res.status(401).json({ message: "Not authorized, token revoked" });
       }
 
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
+      // يغطي كل الحالات: id أو _id أو userId
+      const userId = decoded.id || decoded._id || decoded.userId;
+
       if (decoded.role === "Hospital") {
-        req.hospital = await Hospital.findById(decoded.id).select("-password");
+        req.hospital = await Hospital.findById(userId).select("-password");
         if (!req.hospital) {
           return res.status(401).json({ message: "Hospital not found" });
         }
       } else {
-        req.user = await User.findById(decoded.id).select("-password");
+        req.user = await User.findById(userId).select("-password");
         if (!req.user) {
           return res.status(401).json({ message: "User not found" });
         }
       }
 
-      next();
+      return next(); // ← return عشان ميكملش لـ if (!token) تحت
     } catch (error) {
       console.error(error);
-      res.status(401).json({ message: "Not authorized" });
+      return res.status(401).json({ message: "Not authorized" });
     }
   }
 
   if (!token) {
-    res.status(401).json({ message: "Not authorized, no token" });
+    return res.status(401).json({ message: "Not authorized, no token" });
   }
 };
 
@@ -71,4 +71,4 @@ const isAdmin = (req, res, next) => {
   }
 };
 
-module.exports = { protect, isHospital, isUser, isAdmin  };
+module.exports = { protect, isHospital, isUser, isAdmin };
