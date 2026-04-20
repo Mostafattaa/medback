@@ -1,5 +1,5 @@
 const MedicalRecord = require("../models/medical-record.model");
-
+const { decryptPhone } = require("../utils/encryption");
 /**
  * (Auto-calculation happens in the model)
  */
@@ -12,7 +12,11 @@ exports.updateMyRecord = async (req, res) => {
 
     if (record) {
       
-      Object.assign(record, req.body);
+      Object.keys(req.body).forEach(key => {
+  if (req.body[key] !== undefined && req.body[key] !== null && req.body[key] !== "") {
+    record[key] = req.body[key];
+  }
+});
     } else {
       
       record = new MedicalRecord({
@@ -69,13 +73,21 @@ exports.getMyRecord = async (req, res) => {
 exports.getRecordByUserId = async (req, res) => {
   try {
     const { userId } = req.params;
-    const record = await MedicalRecord.findOne({ userId }).populate("userId", "name email phone");
+    const record = await MedicalRecord.findOne({ userId })
+      .populate("userId", "name email phone");
 
     if (!record) {
-      return res.status(404).json({ message: "Medical record not found for this user." });
+      return res.status(404).json({ message: "Medical record not found." });
     }
 
-    res.status(200).json({ status: "success", data: record });
+    
+    const obj = record.toObject();
+    if (obj.userId?.phone) {
+      try { obj.userId.phone = decryptPhone(obj.userId.phone); }
+      catch { obj.userId.phone = "N/A"; }
+    }
+
+    res.status(200).json({ status: "success", data: obj });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -93,7 +105,7 @@ exports.updateDeferralStatus = async (req, res) => {
     record.permanentlyDeferred = permanentlyDeferred;
     record.permanentDeferralReason = permanentDeferralReason;
 
-    await record.save(); // سيعيد حساب الأهلية لتصبح false فوراً
+    await record.save(); 
 
     res.status(200).json({ message: "Deferral status updated successfully", data: record });
   } catch (error) {
