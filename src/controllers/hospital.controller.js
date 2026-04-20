@@ -199,7 +199,6 @@ exports.getRequests = async (req, res) => {
   try {
     const { type, status, bloodType, isUrgent } = req.query;
 
-    // Build filter dynamically
     const filter = {};
     if (status) filter.status = status;
     if (bloodType) filter.bloodType = bloodType;
@@ -209,16 +208,34 @@ exports.getRequests = async (req, res) => {
     let receiveRequests = [];
 
     if (!type || type === "donation") {
-      donationRequests = await DonationRequest.find(filter)
+      const raw = await DonationRequest.find(filter)
         .populate("userId", "firstName lastName email phone")
         .populate("donorId", "firstName lastName email")
         .sort({ createdAt: -1 });
+
+      donationRequests = raw.map(r => {
+        const obj = r.toObject();
+        if (obj.userId?.phone) {
+          try { obj.userId.phone = decryptPhone(obj.userId.phone); }
+          catch { obj.userId.phone = "N/A"; }
+        }
+        return obj;
+      });
     }
 
     if (!type || type === "receive") {
-      receiveRequests = await ReceiveRequest.find(filter)
+      const raw = await ReceiveRequest.find(filter)
         .populate("userId", "firstName lastName email phone")
         .sort({ createdAt: -1 });
+
+      receiveRequests = raw.map(r => {
+        const obj = r.toObject();
+        if (obj.userId?.phone) {
+          try { obj.userId.phone = decryptPhone(obj.userId.phone); }
+          catch { obj.userId.phone = "N/A"; }
+        }
+        return obj;
+      });
     }
 
     res.json({
@@ -234,7 +251,6 @@ exports.getRequests = async (req, res) => {
     res.status(500).json({ message: error.message });
   }
 };
-
 // @desc    Get full detail of a single request
 // @route   GET /api/hospitals/requests/:type/:id
 exports.getRequestById = async (req, res) => {
@@ -1346,22 +1362,16 @@ exports.getEligibleRequestsForDonor = async (req, res) => {
   try {
     const { donorId } = req.params;
 
-    // Get donor's medical record to find blood type
     const medicalRecord = await MedicalRecord.findOne({ userId: donorId });
     if (!medicalRecord) {
       return res.status(404).json({ message: "Donor medical record not found" });
     }
 
     const donorBloodType = medicalRecord.bloodType;
-
-    // Import compatibility helper
     const { getBloodDonateTo } = require("../utils/compatibility");
-    
-    // Get blood types this donor can donate to
     const compatibleBloodTypes = getBloodDonateTo(donorBloodType);
 
-    // Find pending receive requests with compatible blood types
-    const eligibleRequests = await ReceiveRequest.find({
+    const raw = await ReceiveRequest.find({
       status: "Pending",
       bloodType: { $in: compatibleBloodTypes },
     })
@@ -1369,13 +1379,14 @@ exports.getEligibleRequestsForDonor = async (req, res) => {
       .populate("hospitalId", "name")
       .sort({ isUrgent: -1, createdAt: -1 });
 
-    // Decrypt phone numbers
-    eligibleRequests.forEach(req => {
-      if (req.userId?.phone) {
-        try {
-          req.userId.phone = decryptPhone(req.userId.phone);
-        } catch {}
+    
+    const eligibleRequests = raw.map(r => {
+      const obj = r.toObject();
+      if (obj.userId?.phone) {
+        try { obj.userId.phone = decryptPhone(obj.userId.phone); }
+        catch { obj.userId.phone = "N/A"; }
       }
+      return obj;
     });
 
     res.json({
@@ -1388,7 +1399,6 @@ exports.getEligibleRequestsForDonor = async (req, res) => {
     res.status(500).json({ message: error.message });
   }
 };
-
 // @desc    Assign donor to receive request and schedule appointment
 // @route   POST /api/hospital/assign-donor-to-request
 exports.assignDonorToReceiveRequest = async (req, res) => {
