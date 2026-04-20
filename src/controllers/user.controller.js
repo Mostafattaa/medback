@@ -1,5 +1,6 @@
 const User = require("../models/user.model");
 const crypto = require("crypto");
+const jwt = require("jsonwebtoken");
 const DonationRequest = require("../models/donation-request.model");
 const ReceiveRequest = require("../models/receive-request.model");
 const Appointment = require("../models/appointment.model");
@@ -208,7 +209,7 @@ exports.logout = async (req, res) => {
 // @desc    Refresh Access Token
 // @route   POST /api/user/refresh-token
 // @access  Public (requires valid refresh token in body)
-const jwt = require("jsonwebtoken");
+
 exports.refreshToken = async (req, res) => {
   try {
     const { refreshToken } = req.body;
@@ -348,36 +349,63 @@ exports.updateProfile = async (req, res) => {
     res.status(400).json({ message: error.message });
   }
 };
+
 //forget password otp
 
-exports.forgotPassword = async (req, res, next) => {
+exports.forgotPassword = async (req, res) => {
   try {
     const { email } = req.body;
     const user = await User.findOne({ email });
 
+    
     if (!user) {
-      return res.status(404).json({ message: "User not found" });
+      return res.status(404).json({ status: "fail", message: "User not found" });
     }
 
-    const otpCode = Math.floor(1000 + Math.random() * 9000).toString();
+    
+    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    
+    
     user.otp = crypto.createHash("sha256").update(otpCode).digest("hex");
     user.otpExpires = Date.now() + 10 * 60 * 1000;
 
-    await user.save({ validateBeforeSave: false });
+    
+    try {
+      await sendEmail({
+        email: user.email,
+        subject: "Your Password Reset Code",
+        template: "otpEmail",
+        data: {
+          name: user.firstName,
+          otp: otpCode,
+        },
+      });
 
-    await sendEmail({
-      email: user.email,
-      subject: "Your Password Reset Code",
-      template: "otpEmail",
-      data: {
-        name: user.firstName,
-        otp: otpCode,
-      },
-    });
+      
+      await user.save({ validateBeforeSave: false });
 
-    res.status(200).json({ message: "OTP sent to your email!" });
+      res.status(200).json({ 
+        status: "success", 
+        message: "OTP sent to your email!" 
+      });
+
+    } catch (emailError) {
+      
+      user.otp = undefined;
+      user.otpExpires = undefined;
+      await user.save({ validateBeforeSave: false });
+      
+      return res.status(500).json({ 
+        status: "error", 
+        message: "Error sending email. Please try again later." 
+      });
+    }
+
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    res.status(500).json({
+      status: "error",
+      message: error.message
+    });
   }
 };
 
