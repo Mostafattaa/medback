@@ -178,6 +178,11 @@ app.use("/api/chatbot", require("./routes/chatbot.routes"));
 app.use("/api/blockchain", require("./routes/blockchain.routes"));
 app.use("/api/admin", require("./routes/admin.routes"));
 
+// Reschedule routes (public, token-based)
+const rescheduleController = require("./controllers/reschedule.controller");
+app.get("/api/reschedule/:token", rescheduleController.getRescheduleDetails);
+app.post("/api/reschedule/:token", rescheduleController.rescheduleAppointment);
+
 app.get("/", (req, res) => {
   res.json({
     message: "MedBridge API is running...",
@@ -198,6 +203,24 @@ app.get("/health", (req, res) => {
       DB_CONNECTED: isConnected,
     },
   });
+});
+
+// Job monitoring endpoint — last 10 executions per job
+app.get("/api/admin/job-logs", async (req, res) => {
+  const secret = req.headers["x-cron-secret"];
+  if (secret !== process.env.CRON_SECRET) {
+    return res.status(401).json({ message: "Unauthorized" });
+  }
+  try {
+    const JobLog = require("./models/job-log.model");
+    const logs = await JobLog.find()
+      .sort({ startTime: -1 })
+      .limit(50)
+      .lean();
+    res.json({ logs });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
 });
 
 // Cron endpoint — reset plasmaDonationsThisYear every Jan 1
@@ -226,6 +249,33 @@ app.post("/api/cron/reset-plasma-counter", async (req, res) => {
   }
 });
 
+// Cron endpoint — daily eligibility unlock process
+// Called by Vercel Cron daily at 00:00 UTC
+app.post("/api/cron/eligibility-unlock", async (req, res) => {
+  // Simple secret check to prevent unauthorized calls
+  const secret = req.headers["x-cron-secret"];
+  if (secret !== process.env.CRON_SECRET) {
+    return res.status(401).json({ message: "Unauthorized" });
+  }
+  try {
+    const EligibilityService = require("./services/eligibility.service");
+    const result = await EligibilityService.processEligibilityUnlocks();
+    
+    console.log(`[CRON] Eligibility unlock completed:`, result);
+    
+    res.json({
+      message: "Eligibility unlock process completed.",
+      summary: result
+    });
+  } catch (error) {
+    console.error("[CRON] Eligibility unlock failed:", error);
+    res.status(500).json({ 
+      message: "Eligibility unlock process failed",
+      error: error.message 
+    });
+  }
+});
+
 //alert
 // (emergency alerts are handled under /api/hospital/send-alert)
 
@@ -245,6 +295,10 @@ const PORT = process.env.PORT || 5000;
 if (process.env.VERCEL !== "1") {
   app.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
+
+    // Initialize cron jobs (non-Vercel environments only)
+    const SchedulerService = require("./services/scheduler.service");
+    SchedulerService.initializeJobs();
 
     // Debug: List all routes at startup
     const routes = [];

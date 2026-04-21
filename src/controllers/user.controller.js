@@ -613,61 +613,14 @@ exports.makeReceiveRequest = async (req, res) => {
     newRequest.blockIndex = blockIndex;
     await newRequest.save();
 
-    // ── Urgent broadcast: notify nearby available donors ───────────────────
+    // ── Urgent broadcast: use BroadcastService for enhanced 20km radius notifications ──
     if (newRequest.isUrgent && newRequest.location?.coordinates?.length === 2) {
-      const [lng, lat] = newRequest.location.coordinates;
-      const MAX_DISTANCE_M = 15000; // 15 km
-
-      const nearbyDonors = await User.find({
-        location: {
-          $near: {
-            $geometry: { type: "Point", coordinates: [lng, lat] },
-            $maxDistance: MAX_DISTANCE_M,
-          },
-        },
-        isAvailable: true,
-      }).select("_id fcmToken");
-
-      if (nearbyDonors.length > 0) {
-        const notifications = nearbyDonors.map((donor) => ({
-          userId: donor._id,
-          objective: `Urgent blood request nearby: ${newRequest.bloodType} needed. Can you help?`,
-          requestId: newRequest._id,
-        }));
-        await Notification.insertMany(notifications);
-
-        const fcmTokens = nearbyDonors
-          .map((donor) => donor.fcmToken)
-          .filter((token) => token && token.trim() !== "");
-
-        if (fcmTokens.length > 0) {
-          await NotificationService.sendMulticastPushNotification(
-            fcmTokens,
-            "Urgent Blood Request Nearby!",
-            `Someone within 15km needs ${newRequest.bloodType} blood urgently. Please check the app.`,
-          );
-        }
-      }
-
-      if (nearbyHospitals.length > 0) {
-        const hospitalNotifications = nearbyHospitals.map((h) => ({
-          hospitalId: h._id,
-          objective: `Urgent receive request submitted nearby: ${newRequest.bloodType} blood needed urgently.`,
-          requestId: newRequest._id,
-        }));
-        await Notification.insertMany(hospitalNotifications);
-
-        const hospitalFcmTokens = nearbyHospitals
-          .map((h) => h.fcmToken)
-          .filter((t) => t && t.trim() !== "");
-
-        if (hospitalFcmTokens.length > 0) {
-          await NotificationService.sendMulticastPushNotification(
-            hospitalFcmTokens,
-            "Urgent Blood Request In Your Area",
-            `An urgent ${newRequest.bloodType} blood receive request was submitted near your location.`,
-          );
-        }
+      try {
+        const BroadcastService = require("../services/broadcast.service");
+        await BroadcastService.broadcastUrgentRequest(newRequest);
+      } catch (broadcastError) {
+        console.error("[makeReceiveRequest] Broadcast failed:", broadcastError.message);
+        // Don't fail the request creation if broadcast fails
       }
     }
 
@@ -749,21 +702,57 @@ exports.cancelRequest = async (req, res) => {
   }
 };
 
-// @desc    Get donation history (Completed donation requests where user was donor)
+// @desc    Update receive request (triggers broadcast if isUrgent changes to true)
+// @route   PUT /api/user/receive-request/:id
+exports.updateReceiveRequest = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const request = await ReceiveRequest.findOne({ _id: id, userId: req.user._id });
+
+    if (!request) {
+      return res.status(404).json({ message: "Request not found or does not belong to you" });
+    }
+
+    const wasUrgent = request.isUrgent;
+    const allowedUpdates = ["bloodType", "isUrgent", "location", "notes", "patientName"];
+    allowedUpdates.forEach((field) => {
+      if (req.body[field] !== undefined) request[field] = req.body[field];
+    });
+    await request.save();
+
+    // Trigger broadcast if isUrgent changed from false to true
+    if (!wasUrgent && request.isUrgent && request.location?.coordinates?.length === 2) {
+      try {
+        const BroadcastService = require("../services/broadcast.service");
+        await BroadcastService.broadcastUrgentRequest(request);
+      } catch (broadcastError) {
+        console.error("[updateReceiveRequest] Broadcast failed:", broadcastError.message);
+      }
+    }
+
+    res.json(request);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+};
+
+// @desc    Get donation history (Completed appointments for this user)
 // @route   GET /api/user/donation-history
 exports.getDonationHistory = async (req, res) => {
   try {
     const userId = req.user._id;
 
-    // As requester (they made a donation request that was completed)
-    const asDonor = await DonationRequest.find({
-      $or: [{ userId }, { donorId: userId }],
+    // Return completed appointments with all new fields
+    const appointments = await Appointment.find({
+      userId,
       status: "Completed",
     })
-      .populate("reviewedBy", "name email")
-      .sort({ updatedAt: -1 });
+      .populate("scheduledBy", "name address")
+      .select("donationType volume blockchainTxHash blockIndex date status notes scheduledBy createdAt")
+      .sort({ date: -1 })
+      .lean();
 
-    res.json(asDonor);
+    res.json(appointments);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

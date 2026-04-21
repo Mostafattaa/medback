@@ -11,7 +11,11 @@ const scheduleAppointment = {
     
     date: Joi.date().iso().greater('now').required(),
     notes: Joi.string().max(500).allow('', null),
-    status: Joi.string().valid('Scheduled', 'Completed', 'Cancelled')
+    status: Joi.string().valid('Scheduled', 'Completed', 'Cancelled'),
+    donationType: Joi.string().valid('blood', 'plasma').required(),
+    volume: Joi.number().positive().optional(),
+    blockchainTxHash: Joi.string().optional(),
+    blockIndex: Joi.number().integer().min(0).optional()
   }),
 };
 

@@ -2,6 +2,8 @@ const fs = require("fs");
 const path = require("path");
 const nodemailer = require("nodemailer");
 const admin = require("firebase-admin");
+const Notification = require("../models/notification.model");
+const User = require("../models/user.model");
 
 // Initialize Firebase Admin SDK
 try {
@@ -47,6 +49,225 @@ try {
 }
 
 class NotificationService {
+  /**
+   * Check for duplicate notifications within 1-hour window
+   * @param {string} userId - User ID
+   * @param {string} objective - Notification objective/message
+   * @param {string} requestId - Request ID (optional)
+   * @returns {Promise<Object|null>} Existing notification if found, null otherwise
+   */
+  static async checkDuplicateNotification(userId, objective, requestId = null) {
+    try {
+      const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000); // 1 hour ago
+      
+      const query = {
+        userId,
+        objective,
+        createdAt: { $gte: oneHourAgo }
+      };
+      
+      // Include requestId in query if provided
+      if (requestId) {
+        query.requestId = requestId;
+      }
+      
+      const existingNotification = await Notification.findOne(query)
+        .sort({ createdAt: -1 })
+        .lean();
+        
+      return existingNotification;
+    } catch (error) {
+      console.error("Error checking duplicate notification:", error);
+      return null;
+    }
+  }
+
+  /**
+   * Check for duplicate urgent broadcast notifications within 6-hour window
+   * @param {string} userId - User ID
+   * @param {string} requestId - Request ID
+   * @returns {Promise<boolean>} True if duplicate exists, false otherwise
+   */
+  static async checkUrgentBroadcastDuplicate(userId, requestId) {
+    try {
+      const sixHoursAgo = new Date(Date.now() - 6 * 60 * 60 * 1000); // 6 hours ago
+      
+      const existingNotification = await Notification.findOne({
+        userId,
+        requestId,
+        type: "urgent",
+        createdAt: { $gte: sixHoursAgo }
+      }).lean();
+      
+      return !!existingNotification;
+    } catch (error) {
+      console.error("Error checking urgent broadcast duplicate:", error);
+      return false;
+    }
+  }
+
+  /**
+   * Create in-app notification with deduplication check
+   * @param {Object} notificationData - Notification data
+   * @returns {Promise<Object|null>} Created notification or null if duplicate
+   */
+  static async createInAppNotification(notificationData) {
+    try {
+      const { userId, objective, requestId, type = "general", metadata = {} } = notificationData;
+      
+      // Check for duplicates within 1-hour window
+      const existingNotification = await this.checkDuplicateNotification(userId, objective, requestId);
+      
+      if (existingNotification && !existingNotification.isRead) {
+        console.log("Duplicate notification prevented - existing unread notification found");
+        return null;
+      }
+      
+      // Create new notification
+      const notification = new Notification({
+        userId,
+        objective,
+        requestId,
+        type,
+        metadata,
+        ...notificationData
+      });
+      
+      await notification.save();
+      return notification;
+    } catch (error) {
+      console.error("Error creating in-app notification:", error);
+      throw error;
+    }
+  }
+
+  /**
+   * Send email notification respecting user preferences
+   * @param {string} userId - User ID
+   * @param {string} to - Email address
+   * @param {string} subject - Email subject
+   * @param {string} templateName - Template name
+   * @param {Object} replacements - Template replacements
+   * @returns {Promise<boolean>} Success status
+   */
+  static async sendEmailWithPreferences(userId, to, subject, templateName, replacements) {
+    try {
+      // Get user notification preferences
+      const user = await User.findById(userId).select("notificationPreferences").lean();
+      
+      if (!user) {
+        console.error("User not found for email notification:", userId);
+        return false;
+      }
+      
+      // Check if email notifications are enabled
+      const emailEnabled = user.notificationPreferences?.email !== false;
+      
+      if (!emailEnabled) {
+        console.log("Email notification skipped - user preference disabled");
+        return false;
+      }
+      
+      // Send email using existing method
+      await this.sendEmail(to, subject, templateName, replacements);
+      return true;
+    } catch (error) {
+      console.error("Error sending email with preferences:", error);
+      return false;
+    }
+  }
+
+  /**
+   * Send push notification respecting user preferences
+   * @param {string} userId - User ID
+   * @param {string} token - FCM token
+   * @param {string} title - Notification title
+   * @param {string} body - Notification body
+   * @param {Object} data - Additional data
+   * @returns {Promise<boolean>} Success status
+   */
+  static async sendPushWithPreferences(userId, token, title, body, data = {}) {
+    try {
+      // Get user notification preferences
+      const user = await User.findById(userId).select("notificationPreferences").lean();
+      
+      if (!user) {
+        console.error("User not found for push notification:", userId);
+        return false;
+      }
+      
+      // Check if push notifications are enabled
+      const pushEnabled = user.notificationPreferences?.push !== false;
+      
+      if (!pushEnabled) {
+        console.log("Push notification skipped - user preference disabled");
+        return false;
+      }
+      
+      // Send push notification using existing method
+      const response = await this.sendPushNotification(token, title, body, data);
+      return !!response;
+    } catch (error) {
+      console.error("Error sending push with preferences:", error);
+      return false;
+    }
+  }
+
+  /**
+   * Send multicast push notification respecting user preferences
+   * @param {Array} userTokenPairs - Array of {userId, token} objects
+   * @param {string} title - Notification title
+   * @param {string} body - Notification body
+   * @param {Object} data - Additional data
+   * @returns {Promise<Object>} Response with success/failure counts
+   */
+  static async sendMulticastPushWithPreferences(userTokenPairs, title, body, data = {}) {
+    try {
+      // Filter tokens based on user preferences
+      const validTokens = [];
+      
+      for (const { userId, token } of userTokenPairs) {
+        if (!token) continue;
+        
+        const user = await User.findById(userId).select("notificationPreferences").lean();
+        if (!user) continue;
+        
+        const pushEnabled = user.notificationPreferences?.push !== false;
+        if (pushEnabled) {
+          validTokens.push(token);
+        }
+      }
+      
+      if (validTokens.length === 0) {
+        console.log("No valid tokens after preference filtering");
+        return { successCount: 0, failureCount: 0 };
+      }
+      
+      // Send multicast using existing method
+      const response = await this.sendMulticastPushNotification(validTokens, title, body, data);
+      return response || { successCount: 0, failureCount: validTokens.length };
+    } catch (error) {
+      console.error("Error sending multicast push with preferences:", error);
+      return { successCount: 0, failureCount: userTokenPairs.length };
+    }
+  }
+
+  /**
+   * Check if user has urgent alerts enabled
+   * @param {string} userId - User ID
+   * @returns {Promise<boolean>} True if urgent alerts enabled
+   */
+  static async isUrgentAlertsEnabled(userId) {
+    try {
+      const user = await User.findById(userId).select("notificationPreferences").lean();
+      if (!user) return false;
+      
+      return user.notificationPreferences?.urgentAlerts !== false;
+    } catch (error) {
+      console.error("Error checking urgent alerts preference:", error);
+      return false;
+    }
+  }
   static generateEmailTemplate(templateName, replacements) {
     try {
       const filePath = path.join(
@@ -78,6 +299,21 @@ class NotificationService {
       });
     } catch (error) {
       console.error("Error in sendEmail (via unified utility):", error);
+      // Queue for retry
+      try {
+        const EmailQueue = require("../models/email-queue.model");
+        await EmailQueue.create({
+          to,
+          subject,
+          templateName,
+          replacements,
+          lastError: error.message,
+          nextRetry: new Date(Date.now() + 15 * 60 * 1000),
+        });
+        console.log(`[NotificationService] Email queued for retry: ${to}`);
+      } catch (queueError) {
+        console.error("[NotificationService] Failed to queue email:", queueError.message);
+      }
       throw error;
     }
   }
@@ -106,6 +342,19 @@ class NotificationService {
       return response;
     } catch (error) {
       console.error("Error sending push notification:", error);
+      // Handle invalid FCM token — clear it from the user record
+      if (
+        error.code === "messaging/invalid-registration-token" ||
+        error.code === "messaging/registration-token-not-registered"
+      ) {
+        console.warn(`[NotificationService] Invalid FCM token detected. Clearing token.`);
+        try {
+          const User = require("../models/user.model");
+          await User.findOneAndUpdate({ fcmToken: token }, { $unset: { fcmToken: "" } });
+        } catch (clearError) {
+          console.error("[NotificationService] Failed to clear invalid FCM token:", clearError.message);
+        }
+      }
       return null;
     }
   }

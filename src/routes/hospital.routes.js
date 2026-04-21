@@ -41,6 +41,7 @@ const {
   addInventory,
   getInventory,
   updateInventory,
+  triggerInventoryAlert,
 
   // Notifications
   getHospitalNotifications,
@@ -125,6 +126,7 @@ router.post("/receive-request", submitReceiveRequestForPatient);
 router.post("/inventory", addInventory);
 router.get("/inventory", getInventory);
 router.patch("/inventory/:id", updateInventory);
+router.post("/inventory/:id/alert", triggerInventoryAlert);
 
 // Reports & Alerts
 router.get("/inventory-report", generateInventoryReport);

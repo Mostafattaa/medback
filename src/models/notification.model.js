@@ -28,9 +28,20 @@ const notificationSchema = new mongoose.Schema(
       ref: "EmergencyAlert",
     },
     requestId: { type: mongoose.Schema.Types.ObjectId }, // generic ref (donation or receive)
+
+    // NEW FIELDS for priority automation features
+    type: {
+      type: String,
+      enum: ["reminder", "eligibility", "urgent", "inventory", "general"],
+      default: "general"
+    },
+    metadata: { type: mongoose.Schema.Types.Mixed } // Flexible data storage
   },
   { timestamps: true },
 );
+
+// Index for deduplication check
+notificationSchema.index({ userId: 1, objective: 1, requestId: 1, createdAt: 1 });
 
 // Auto-increment notificationId before saving
 notificationSchema.pre("save", async function () {

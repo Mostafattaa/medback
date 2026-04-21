@@ -51,6 +51,13 @@ const userSchema = new mongoose.Schema(
     fcmToken: { type: String }, // Firebase Cloud Messaging token for push notifications
     refreshToken: { type: String }, // Refresh token for token refresh mechanism
     lastDonationDate: { type: Date }, // Timestamp of the very last donation (blood or plasma)
+    
+    // Notification preferences for controlling which types of notifications user receives
+    notificationPreferences: {
+      email: { type: Boolean, default: true },
+      push: { type: Boolean, default: true },
+      urgentAlerts: { type: Boolean, default: true }
+    }
   },
   { timestamps: true },
 );

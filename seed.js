@@ -232,6 +232,7 @@ const seedData = async () => {
         notes: "Full medical screening before initial donation.",
         status: "Scheduled",
         scheduledBy: hospitals[0]._id,
+        donationType: "blood"
       },
       {
         userId: users[2]._id,
@@ -239,6 +240,7 @@ const seedData = async () => {
         notes: "Routine plasma donation. Patient has donated before.",
         status: "Scheduled",
         scheduledBy: hospitals[1]._id,
+        donationType: "plasma"
       },
     ];
     const appointments = [];

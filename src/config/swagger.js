@@ -291,12 +291,23 @@ const options = {
         // ── Appointment ───────────────────────────────────────────────────
         BookAppointmentBody: {
           type: "object",
-          required: ["date"],
+          required: ["date", "donationType"],
           properties: {
             date: {
               type: "string",
               format: "date-time",
               example: "2026-04-20T09:00:00Z",
+            },
+            donationType: {
+              type: "string",
+              enum: ["blood", "plasma"],
+              example: "blood",
+              description: "Type of donation for this appointment"
+            },
+            volume: {
+              type: "number",
+              example: 450,
+              description: "Volume in ml (defaults: 450 for blood, 600 for plasma)"
             },
             notes: { type: "string", example: "Morning slot preferred" },
             hospitalId: {
@@ -304,6 +315,14 @@ const options = {
               description:
                 "Optional — links appointment to a specific hospital",
             },
+            blockchainTxHash: {
+              type: "string",
+              description: "Blockchain transaction hash (set after completion)"
+            },
+            blockIndex: {
+              type: "number",
+              description: "Blockchain block index (set after completion)"
+            }
           },
         },
         // ── Inventory ─────────────────────────────────────────────────────

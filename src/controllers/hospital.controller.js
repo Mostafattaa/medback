@@ -11,6 +11,7 @@ const User = require("../models/user.model");
 const blockchainService = require("../blockchain/blockchainService");
 const { getBloodReceiveFrom } = require("../utils/compatibility");
 const NotificationService = require("../services/notification.service");
+const InventoryService = require("../services/inventory.service");
 const { decryptPhone } = require("../utils/encryption");
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -527,6 +528,15 @@ async function approveWithInventory(request, hospital) {
   inventory.lastUpdate = Date.now();
   await inventory.save();
 
+  // Process inventory update for low stock alerts
+  try {
+    const alertResult = await InventoryService.processInventoryUpdate(inventory);
+    console.log(`[HospitalController] Inventory deduction processed for ${inventory.bloodType}:`, alertResult);
+  } catch (alertError) {
+    console.error(`[HospitalController] Error processing inventory alerts after deduction:`, alertError);
+    // Don't fail the main approval if alert processing fails
+  }
+
   // Update request
   request.status = "Approved";
   request.reviewedBy = hospital._id;
@@ -847,11 +857,15 @@ exports.setUserAvailability = async (req, res) => {
 // @route   POST /api/hospitals/schedule-appointment
 exports.scheduleAppointment = async (req, res) => {
   try {
-    const { userId, date, notes } = req.body;
+    const { userId, date, notes, donationType, volume, blockchainTxHash, blockIndex } = req.body;
     const newAppointment = await Appointment.create({
       userId,
       date,
       notes,
+      donationType,
+      ...(volume && { volume }),
+      ...(blockchainTxHash && { blockchainTxHash }),
+      ...(blockIndex !== undefined && { blockIndex }),
       status: "Scheduled",
       scheduledBy: req.hospital._id,
     });
@@ -877,23 +891,59 @@ exports.scheduleAppointment = async (req, res) => {
 
 // @desc    Mark appointment as completed (donation confirmed)
 // @route   PATCH /api/hospitals/appointments/:id/complete
-// @body    { donationType: "blood" | "plasma" }  (defaults to "blood")
+// @body    { donationType: "blood" | "plasma" }  (defaults to appointment's donationType)
 exports.completeAppointment = async (req, res) => {
   try {
-    const appointment = await Appointment.findOneAndUpdate(
-      { _id: req.params.id, scheduledBy: req.hospital._id },
-      { status: "Completed" },
-      { new: true },
-    );
+    const appointment = await Appointment.findOne({
+      _id: req.params.id,
+      scheduledBy: req.hospital._id,
+    });
     if (!appointment)
       return res.status(404).json({ message: "Appointment not found" });
 
-    // Determine donation type — default to blood
-    const donationType =
-      req.body.donationType === "plasma" ? "plasma" : "blood";
+    // Determine donation type — use appointment's donationType or body override
+    const donationType = req.body.donationType || appointment.donationType || "blood";
+
+    // Validate donor eligibility matches donation type
+    const record = await MedicalRecord.findOne({ userId: appointment.userId });
+    if (record) {
+      if (donationType === "blood" && !record.bloodEligible) {
+        return res.status(400).json({ message: "Donor is not eligible for blood donation" });
+      }
+      if (donationType === "plasma" && !record.plasmaEligible) {
+        return res.status(400).json({ message: "Donor is not eligible for plasma donation" });
+      }
+    }
+
+    // Record on blockchain
+    let blockchainTxHash = null;
+    let blockIndex = null;
+    try {
+      const user = await User.findById(appointment.userId).select("firstName lastName").lean();
+      const blockchainData = blockchainService.recordDonation({
+        userId: appointment.userId,
+        hospitalId: req.hospital._id,
+        date: appointment.date,
+        donationType,
+        appointmentId: appointment._id,
+        donorName: user ? `${user.firstName} ${user.lastName}` : "Unknown",
+        hospitalName: req.hospital.name,
+      });
+      blockchainTxHash = blockchainData.txHash;
+      blockIndex = blockchainData.blockIndex;
+    } catch (blockchainError) {
+      console.error("[completeAppointment] Blockchain recording failed:", blockchainError.message);
+      // Continue without blockchain — requirement 13.7
+    }
+
+    // Update appointment status and blockchain fields
+    appointment.status = "Completed";
+    appointment.donationType = donationType;
+    if (blockchainTxHash) appointment.blockchainTxHash = blockchainTxHash;
+    if (blockIndex !== null) appointment.blockIndex = blockIndex;
+    await appointment.save();
 
     // Update donor medical record — sets last donation date + recalculates eligibility
-    const record = await MedicalRecord.findOne({ userId: appointment.userId });
     if (record) {
       if (donationType === "plasma") {
         await record.recordPlasmaDonation();
@@ -1043,8 +1093,43 @@ exports.getInventory = async (req, res) => {
   }
 };
 
-// @desc    Update a blood inventory entry
-// @route   PATCH /api/hospitals/inventory/:id
+// @desc    Trigger donor alert for low stock inventory item
+// @route   POST /api/hospitals/inventory/:id/alert
+exports.triggerInventoryAlert = async (req, res) => {
+  try {
+    const entry = await BloodInventory.findOne({
+      _id: req.params.id,
+      hospitalId: req.hospital._id,
+    });
+    if (!entry) return res.status(404).json({ message: "Inventory entry not found" });
+
+    const BroadcastService = require("../services/broadcast.service");
+
+    // Build a synthetic receive request to broadcast to nearby donors
+    const hospital = await Hospital.findById(req.hospital._id);
+    const syntheticRequest = {
+      _id: entry._id,
+      bloodType: entry.bloodType,
+      isUrgent: true,
+      location: hospital.location,
+      hospitalId: req.hospital._id,
+    };
+
+    const result = await BroadcastService.broadcastUrgentRequest(syntheticRequest);
+
+    res.json({
+      message: `Donor alert triggered for ${entry.bloodType} blood type`,
+      bloodType: entry.bloodType,
+      currentBags: entry.availableBags,
+      threshold: entry.lowStockThreshold,
+      broadcastResult: result,
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+
 exports.updateInventory = async (req, res) => {
   try {
     const entry = await BloodInventory.findOneAndUpdate(
@@ -1054,6 +1139,16 @@ exports.updateInventory = async (req, res) => {
     );
     if (!entry)
       return res.status(404).json({ message: "Inventory entry not found" });
+
+    // Process inventory update for low stock alerts
+    try {
+      const alertResult = await InventoryService.processInventoryUpdate(entry);
+      console.log(`[HospitalController] Inventory update processed for ${entry.bloodType}:`, alertResult);
+    } catch (alertError) {
+      console.error(`[HospitalController] Error processing inventory alerts:`, alertError);
+      // Don't fail the main update if alert processing fails
+    }
+
     res.json(entry);
   } catch (error) {
     res.status(400).json({ message: error.message });
@@ -1460,6 +1555,7 @@ exports.assignDonorToReceiveRequest = async (req, res) => {
       notes: notes || `Blood donation for ${request.bloodType} receive request`,
       status: "Scheduled",
       scheduledBy: req.hospital._id,
+      donationType: "blood" // Default to blood for donation appointments
     });
 
     // Create appointment for the patient (requester) if exists
@@ -1471,6 +1567,7 @@ exports.assignDonorToReceiveRequest = async (req, res) => {
         notes: notes || `Blood transfusion appointment - ${request.bloodType} from matched donor`,
         status: "Scheduled",
         scheduledBy: req.hospital._id,
+        donationType: "blood" // Default to blood for receive appointments
       });
     }
 

@@ -82,7 +82,6 @@ medicalRecordSchema.pre("save", async function () {
     this.recordId = await getNextSequence("recordId");
   }
 });
-
 // ── Auto-calculate eligibility on every save ──────────────────────────────────
 medicalRecordSchema.pre("save", async function () {
   const { checkFullEligibility } = require("../utils/eligibility");
@@ -99,6 +98,16 @@ medicalRecordSchema.pre("save", async function () {
   this.plasmaAllowedVolumeML = result.plasma.allowedVolumeML || null;
   this.nextPlasmaEligibleDate = result.plasma.nextEligibleDate || null;
 });
+
+// ── Indexes for eligibility job queries (lean reads, fast lookups) ────────────
+medicalRecordSchema.index(
+  { nextBloodEligibleDate: 1, bloodEligible: 1, permanentlyDeferred: 1 },
+  { name: "idx_blood_eligibility" }
+);
+medicalRecordSchema.index(
+  { nextPlasmaEligibleDate: 1, plasmaEligible: 1, permanentlyDeferred: 1 },
+  { name: "idx_plasma_eligibility" }
+);
 
 // ── Convenience method — recalculate without saving ──────────────────────────
 medicalRecordSchema.methods.getEligibilityStatus = function () {

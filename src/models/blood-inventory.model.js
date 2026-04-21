@@ -13,6 +13,10 @@ const bloodInventorySchema = new mongoose.Schema(
     availableBags: { type: Number, default: 0 },
     requiredBags: { type: Number, default: 0 },
     lastUpdate: { type: Date, default: Date.now },
+    
+    // NEW FIELDS for low inventory alerts
+    lowStockThreshold: { type: Number, default: 5 },
+    lastLowStockAlert: { type: Date }, // For deduplication
   },
   { timestamps: true }
 );
@@ -23,6 +27,14 @@ bloodInventorySchema.pre("save", async function () {
     this.inventoryId = await getNextSequence("inventoryId");
   }
 });
+
+// Virtual field for low stock status
+bloodInventorySchema.virtual('isLowStock').get(function() {
+  return this.availableBags < this.lowStockThreshold;
+});
+
+// Compound index for query optimization
+bloodInventorySchema.index({ hospitalId: 1, isLowStock: 1 });
 
 bloodInventorySchema.methods.updateAvail = function (available, required) {
   this.availableBags = available;

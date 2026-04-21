@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Appointment Reminder - MedBridge</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            max-width: 600px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f8f9fa;
+        }
+        .container {
+            background-color: #ffffff;
+            border-radius: 10px;
+            padding: 30px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+            padding-bottom: 20px;
+            border-bottom: 3px solid #e74c3c;
+        }
+        .logo {
+            font-size: 28px;
+            font-weight: bold;
+            color: #e74c3c;
+            margin-bottom: 10px;
+        }
+        .subtitle {
+            color: #666;
+            font-size: 16px;
+        }
+        .greeting {
+            font-size: 18px;
+            margin-bottom: 20px;
+            color: #2c3e50;
+        }
+        .appointment-details {
+            background-color: #f8f9fa;
+            border-left: 4px solid #e74c3c;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 5px;
+        }
+        .appointment-details h3 {
+            margin-top: 0;
+            color: #e74c3c;
+            font-size: 20px;
+        }
+        .detail-row {
+            margin: 10px 0;
+            font-size: 16px;
+        }
+        .detail-label {
+            font-weight: bold;
+            color: #2c3e50;
+            display: inline-block;
+            width: 120px;
+        }
+        .section {
+            margin: 25px 0;
+        }
+        .section h4 {
+            color: #e74c3c;
+            font-size: 18px;
+            margin-bottom: 15px;
+            border-bottom: 2px solid #ecf0f1;
+            padding-bottom: 5px;
+        }
+        .tips-list, .items-list {
+            background-color: #f8f9fa;
+            padding: 15px 20px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .tips-list ul, .items-list ul {
+            margin: 0;
+            padding-left: 20px;
+        }
+        .tips-list li, .items-list li {
+            margin: 8px 0;
+            color: #2c3e50;
+        }
+        .reschedule-section {
+            text-align: center;
+            margin: 30px 0;
+            padding: 20px;
+            background-color: #ecf0f1;
+            border-radius: 8px;
+        }
+        .reschedule-button {
+            display: inline-block;
+            background-color: #3498db;
+            color: white;
+            padding: 12px 30px;
+            text-decoration: none;
+            border-radius: 25px;
+            font-weight: bold;
+            font-size: 16px;
+            margin-top: 10px;
+            transition: background-color 0.3s;
+        }
+        .reschedule-button:hover {
+            background-color: #2980b9;
+        }
+        .footer {
+            text-align: center;
+            margin-top: 30px;
+            padding-top: 20px;
+            border-top: 1px solid #ecf0f1;
+            color: #666;
+            font-size: 14px;
+        }
+        .footer p {
+            margin: 5px 0;
+        }
+        @media only screen and (max-width: 600px) {
+            body {
+                padding: 10px;
+            }
+            .container {
+                padding: 20px;
+            }
+            .detail-label {
+                width: 100px;
+                font-size: 14px;
+            }
+            .detail-row {
+                font-size: 14px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <div class="logo">MedBridge</div>
+            <div class="subtitle">Blood Donation Platform</div>
+        </div>
+
+        <div class="greeting">
+            Hello {{firstName}},
+        </div>
+
+        <p>This is a friendly reminder about your upcoming blood donation appointment. Thank you for your commitment to saving lives!</p>
+
+        <div class="appointment-details">
+            <h3>Appointment Details</h3>
+            <div class="detail-row">
+                <span class="detail-label">Date:</span>
+                {{appointmentDate}}
+            </div>
+            <div class="detail-row">
+                <span class="detail-label">Time:</span>
+                {{appointmentTime}}
+            </div>
+            <div class="detail-row">
+                <span class="detail-label">Location:</span>
+                {{hospitalName}}
+            </div>
+            <div class="detail-row">
+                <span class="detail-label">Address:</span>
+                {{hospitalAddress}}
+            </div>
+        </div>
+
+        <div class="section">
+            <h4>Preparation Tips</h4>
+            <div class="tips-list">
+                <ul>
+                    {{preparationTips}}
+                </ul>
+            </div>
+        </div>
+
+        <div class="section">
+            <h4>What to Bring</h4>
+            <div class="items-list">
+                <ul>
+                    {{itemsToBring}}
+                </ul>
+            </div>
+        </div>
+
+        <div class="reschedule-section">
+            <p><strong>Need to reschedule?</strong></p>
+            <p>If you can't make it to your appointment, please reschedule as soon as possible so we can offer the slot to another donor.</p>
+            <a href="{{rescheduleLink}}" class="reschedule-button">Reschedule Appointment</a>
+        </div>
+
+        <p>We appreciate your dedication to helping others. Your donation can save up to three lives!</p>
+
+        <div class="footer">
+            <p><strong>MedBridge Team</strong></p>
+            <p>Connecting donors, saving lives</p>
+            <p>If you have any questions, please contact the hospital directly.</p>
+        </div>
+    </div>
+</body>
+</html>
