@@ -1408,35 +1408,14 @@ exports.submitReceiveRequestForPatient = async (req, res) => {
     newRequest.blockIndex = blockIndex;
     await newRequest.save();
 
-    // If urgent, notify nearby donors
+    // If urgent, notify nearby donors using BroadcastService
     if (newRequest.isUrgent && newRequest.location?.coordinates?.length === 2) {
-      const [lng, lat] = newRequest.location.coordinates;
-      const nearbyDonors = await User.find({
-        location: {
-          $near: {
-            $geometry: { type: 'Point', coordinates: [lng, lat] },
-            $maxDistance: 15000,
-          },
-        },
-        isAvailable: true,
-      }).select('_id fcmToken');
-
-      if (nearbyDonors.length > 0) {
-        const notifications = nearbyDonors.map(donor => ({
-          userId: donor._id,
-          objective: `Urgent blood request nearby from ${req.hospital.name}: ${bloodType} needed. Can you help?`,
-          requestId: newRequest._id,
-        }));
-        await Notification.insertMany(notifications);
-
-        const fcmTokens = nearbyDonors.map(d => d.fcmToken).filter(t => t && t.trim() !== '');
-        if (fcmTokens.length > 0) {
-          await NotificationService.sendMulticastPushNotification(
-            fcmTokens,
-            'Urgent Blood Request Nearby!',
-            `${req.hospital.name} needs ${bloodType} blood urgently. Please check the app.`,
-          );
-        }
+      try {
+        const BroadcastService = require("../services/broadcast.service");
+        await BroadcastService.broadcastUrgentRequest(newRequest);
+      } catch (broadcastError) {
+        console.error("[submitReceiveRequestForPatient] Broadcast failed:", broadcastError.message);
+        // Don't fail the request creation if broadcast fails
       }
     }
 
