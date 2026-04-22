@@ -20,7 +20,7 @@ const protect = async (req, res, next) => {
 
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
-      // يغطي كل الحالات: id أو _id أو userId
+      
       const userId = decoded.id || decoded._id || decoded.userId;
 
       if (decoded.role === "Hospital") {
@@ -35,7 +35,7 @@ const protect = async (req, res, next) => {
         }
       }
 
-      return next(); // ← return عشان ميكملش لـ if (!token) تحت
+      return next(); 
     } catch (error) {
       console.error(error);
       return res.status(401).json({ message: "Not authorized" });

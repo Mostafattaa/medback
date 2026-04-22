@@ -1,4 +1,5 @@
 require("dotenv").config();
+require('./config/redis');
 const express = require("express");
 const cors = require("cors");
 const connectDB = require("./config/db");

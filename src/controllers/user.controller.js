@@ -1,4 +1,5 @@
 const User = require("../models/user.model");
+const redis = require('../config/redis');
 const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
 const DonationRequest = require("../models/donation-request.model");
@@ -29,18 +30,17 @@ exports.registerUser = async (req, res) => {
   const { firstName, lastName, email, password, role, phone } = req.body;
   try {
     const userExists = await User.findOne({ email });
+
     if (userExists) {
       if (userExists.isVerified) {
         return res.status(400).json({ message: "User already exists" });
       }
 
-      // موجود بس مش متحقق → ابعتله OTP جديد
+      
       const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
-      const otpExpires = Date.now() + 10 * 60 * 1000;
 
-      userExists.otp = otpCode;
-      userExists.otpExpires = otpExpires;
-      await userExists.save({ validateBeforeSave: false });
+     
+      await redis.set(`otp:${email}`, otpCode, "EX", 600);
 
       try {
         await sendEmail({
@@ -53,21 +53,16 @@ exports.registerUser = async (req, res) => {
 
         return res.status(200).json({
           status: "success",
-          message:
-            "Account not verified yet. A new OTP has been sent to your email.",
+          message: "Account not verified yet. A new OTP has been sent to your email.",
           email: userExists.email,
         });
       } catch (emailError) {
-        return res
-          .status(500)
-          .json({ message: "Error sending email, try again." });
+        return res.status(500).json({ message: "Error sending email, try again." });
       }
     }
 
     const encryptedPhone = encryptPhone(phone);
-
     const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
-    const otpExpires = Date.now() + 10 * 60 * 1000;
 
     const user = await User.create({
       firstName,
@@ -76,63 +71,59 @@ exports.registerUser = async (req, res) => {
       password,
       phone: encryptedPhone,
       role,
-      otp: otpCode,
-      otpExpires: otpExpires,
       isVerified: false,
+    
     });
 
     if (user) {
+      
+      await redis.set(`otp:${email}`, otpCode, "EX", 600);
+
       try {
         await sendEmail({
           email: user.email,
           subject: "Welcome to MedBridge - Verify Your Account 🩺",
           template: "otpEmail",
-          data: {
-            name: user.firstName, // ✅ small
-            otp: otpCode, // ✅ small
-          },
+          data: { name: user.firstName, otp: otpCode },
           message: `Your verification code is: ${otpCode}`,
         });
 
         res.status(201).json({
           status: "success",
-          message:
-            "Registration successful! Please check your email for the verification code.",
+          message: "Registration successful! Please check your email for the verification code.",
           email: user.email,
         });
       } catch (emailError) {
         await User.deleteOne({ email: user.email });
-        console.log("Email Failed, User Deleted. Error:", emailError.message);
-        console.log("Full Error:", emailError);
-        return res.status(500).json({
-          message: "Error sending email, try again.",
-          error: emailError.message,
-        });
+        await redis.del(`otp:${email}`); 
+        return res.status(500).json({ message: "Error sending email, user deleted." });
       }
     }
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 };
-
 exports.verifyEmail = async (req, res) => {
   try {
     const { email, otp } = req.body;
 
-    const user = await User.findOne({
-      email,
-      otp,
-      otpExpires: { $gt: Date.now() },
-    });
+  
+    const savedOtp = await redis.get(`otp:${email}`);
 
-    if (!user) {
+    if (!savedOtp || savedOtp !== otp) {
       return res.status(400).json({ message: "Invalid or expired OTP code" });
     }
 
+    const user = await User.findOne({ email });
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
     user.isVerified = true;
-    user.otp = undefined;
-    user.otpExpires = undefined;
+    
     await user.save({ validateBeforeSave: false });
+
+    await redis.del(`otp:${email}`);
 
     res.status(200).json({
       status: "success",
@@ -142,7 +133,6 @@ exports.verifyEmail = async (req, res) => {
     res.status(500).json({ message: error.message });
   }
 };
-
 // @desc    User Login
 // @route   POST /api/user/login
 exports.login = async (req, res) => {
@@ -357,19 +347,14 @@ exports.forgotPassword = async (req, res) => {
     const { email } = req.body;
     const user = await User.findOne({ email });
 
-    
     if (!user) {
       return res.status(404).json({ status: "fail", message: "User not found" });
     }
 
-    
     const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
     
-    
-    user.otp = crypto.createHash("sha256").update(otpCode).digest("hex");
-    user.otpExpires = Date.now() + 10 * 60 * 1000;
+    const hashedOtp = crypto.createHash("sha256").update(otpCode).digest("hex");
 
-    
     try {
       await sendEmail({
         email: user.email,
@@ -381,8 +366,8 @@ exports.forgotPassword = async (req, res) => {
         },
       });
 
-      
-      await user.save({ validateBeforeSave: false });
+
+      await redis.set(`resetOtp:${email}`, hashedOtp, "EX", 600);
 
       res.status(200).json({ 
         status: "success", 
@@ -390,10 +375,8 @@ exports.forgotPassword = async (req, res) => {
       });
 
     } catch (emailError) {
-      
-      user.otp = undefined;
-      user.otpExpires = undefined;
-      await user.save({ validateBeforeSave: false });
+     
+      await redis.del(`resetOtp:${email}`);
       
       return res.status(500).json({ 
         status: "error", 
@@ -412,24 +395,24 @@ exports.forgotPassword = async (req, res) => {
 exports.resetPassword = async (req, res) => {
   try {
     const { email, otp, newPassword } = req.body;
+    
     const hashedOtp = crypto.createHash("sha256").update(otp).digest("hex");
 
-    const user = await User.findOne({
-      email,
-      otp: hashedOtp,
-      otpExpires: { $gt: Date.now() },
-    });
+    const savedHashedOtp = await redis.get(`resetOtp:${email}`);
 
+    if (!savedHashedOtp || savedHashedOtp !== hashedOtp) {
+      return res.status(400).json({ message: "Invalid OTP or it has expired!" });
+    }
+
+    const user = await User.findOne({ email });
     if (!user) {
-      return res
-        .status(400)
-        .json({ message: "Invalid OTP or it has expired!" });
+      return res.status(404).json({ message: "User not found" });
     }
 
     user.password = newPassword;
-    user.otp = undefined;
-    user.otpExpires = undefined;
     await user.save();
+
+    await redis.del(`resetOtp:${email}`);
 
     res.status(200).json({ message: "Password updated successfully!" });
   } catch (error) {

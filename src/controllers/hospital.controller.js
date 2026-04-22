@@ -1,4 +1,5 @@
 const Hospital = require("../models/hospital.model");
+const redis = require("../config/redis"); 
 const EmergencyAlert = require("../models/emergency-alert.model");
 const BloodInventory = require("../models/blood-inventory.model");
 const Report = require("../models/report.model");
@@ -1433,9 +1434,20 @@ exports.submitReceiveRequestForPatient = async (req, res) => {
 
 // @desc    Get eligible receive requests for a specific donor
 // @route   GET /api/hospital/donor/:donorId/eligible-requests
+
 exports.getEligibleRequestsForDonor = async (req, res) => {
   try {
     const { donorId } = req.params;
+    const cacheKey = `eligible_requests:${donorId}`;
+
+    const cachedData = await redis.get(cacheKey);
+
+    if (cachedData) {
+      console.log(`🚀 Redis: Returning cached requests for donor ${donorId}`);
+      return res.status(200).json(JSON.parse(cachedData));
+    }
+
+    console.log(`🐢 MongoDB: Fetching fresh data for donor ${donorId}`);
 
     const medicalRecord = await MedicalRecord.findOne({ userId: donorId });
     if (!medicalRecord) {
@@ -1454,7 +1466,6 @@ exports.getEligibleRequestsForDonor = async (req, res) => {
       .populate("hospitalId", "name")
       .sort({ isUrgent: -1, createdAt: -1 });
 
-    
     const eligibleRequests = raw.map(r => {
       const obj = r.toObject();
       if (obj.userId?.phone) {
@@ -1464,12 +1475,18 @@ exports.getEligibleRequestsForDonor = async (req, res) => {
       return obj;
     });
 
-    res.json({
+    const finalResponse = {
       donorBloodType,
       compatibleBloodTypes,
       count: eligibleRequests.length,
       requests: eligibleRequests,
-    });
+      source: "database" 
+    };
+
+    await redis.set(cacheKey, JSON.stringify(finalResponse), "EX", 120);
+
+    res.json(finalResponse);
+
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

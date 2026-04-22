@@ -9,7 +9,8 @@ package-lock.json
 
 # Firebase credentials
 src/config/firebase-service-account.json
-
+#redis
+REDIS_URL
 # Logs
 logs/
 *.log
