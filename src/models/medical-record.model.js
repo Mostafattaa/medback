@@ -37,7 +37,7 @@ const medicalRecordSchema = new mongoose.Schema(
     // ── Blood Type ────────────────────────────────────────────────────────
     bloodType: {
       type: String,
-      enum: ["O-", "O+", "A-", "A+", "B-", "B+", "AB-", "AB+"],
+      enum: ["O-", "O+", "A-", "A+", "B-", "B+", "AB-", "AB+", "unknown"],
       required: true,
     },
 

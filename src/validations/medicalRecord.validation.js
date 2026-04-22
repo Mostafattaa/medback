@@ -9,7 +9,7 @@ const createOrUpdateRecord = {
     height: Joi.number().min(50).max(250), // الطول سم
 
     
-    bloodType: Joi.string().valid('O-', 'O+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+').required(),
+    bloodType: Joi.string().valid('O-', 'O+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+', 'unknown').required(),
 
     
     hemoglobin: Joi.number().min(0).max(25),
