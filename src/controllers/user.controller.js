@@ -10,11 +10,11 @@ const { encryptPhone, decryptPhone } = require("../utils/encryption");
 const Notification = require("../models/notification.model");
 const MedicalReport = require("../models/medical-report.model");
 const blockchainService = require("../blockchain/blockchainService");
-const NotificationService = require("../services/notification.service");
 const {
   getBloodDonateTo,
   getBloodReceiveFrom,
   getPlasmaDonateTo,
+  isBloodCompatible,
 } = require("../utils/compatibility");
 const { cloudinary } = require("../middleware/upload.middleware");
 const TokenBlocklist = require("../models/token-blocklist.model");
@@ -27,7 +27,7 @@ const TokenBlocklist = require("../models/token-blocklist.model");
 // @route   POST /api/user/register
 const sendEmail = require("../utils/email.js");
 exports.registerUser = async (req, res) => {
-  const { firstName, lastName, email, password, role, phone } = req.body;
+  const { firstName, lastName, email, password, role, phone, location } = req.body;
   try {
     const userExists = await User.findOne({ email });
 
@@ -39,8 +39,8 @@ exports.registerUser = async (req, res) => {
       
       const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
 
-     
       await redis.set(`otp:${email}`, otpCode, "EX", 600);
+
 
       try {
         await sendEmail({
@@ -71,8 +71,8 @@ exports.registerUser = async (req, res) => {
       password,
       phone: encryptedPhone,
       role,
+      location,
       isVerified: false,
-    
     });
 
     if (user) {
@@ -107,8 +107,8 @@ exports.verifyEmail = async (req, res) => {
   try {
     const { email, otp } = req.body;
 
-  
     const savedOtp = await redis.get(`otp:${email}`);
+
 
     if (!savedOtp || savedOtp !== otp) {
       return res.status(400).json({ message: "Invalid or expired OTP code" });
@@ -133,14 +133,44 @@ exports.verifyEmail = async (req, res) => {
     res.status(500).json({ message: error.message });
   }
 };
+
+// @desc    Resend OTP
+// @route   POST /api/user/resend-otp
+exports.resendOtp = async (req, res) => {
+  const { email } = req.body;
+  try {
+    const user = await User.findOne({ email });
+    if (!user) return res.status(404).json({ message: "User not found" });
+    if (user.isVerified) return res.status(400).json({ message: "Email already verified" });
+
+    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    await redis.set(`otp:${email}`, otpCode, "EX", 600);
+
+    await sendEmail({
+      email: user.email,
+      subject: "MedBridge - Your New Verification Code 🩺",
+      template: "otpEmail",
+      data: { name: user.firstName, otp: otpCode },
+      message: `Your verification code is: ${otpCode}`,
+    });
+
+    res.json({ message: "A new verification code has been sent to your email." });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
 // @desc    User Login
 // @route   POST /api/user/login
 exports.login = async (req, res) => {
   const { email, password } = req.body;
   try {
     const user = await User.findOne({ email });
-    if (!user || !(await user.matchPassword(password))) {
-      return res.status(401).json({ message: "Invalid email or password" });
+    if (!user) {
+      return res.status(401).json({ message: "No account found with this email address." });
+    }
+    
+    if (!(await user.matchPassword(password))) {
+      return res.status(401).json({ message: "The password you entered is incorrect." });
     }
     if (!user.isVerified) {
       return res
@@ -298,6 +328,7 @@ exports.updateProfile = async (req, res) => {
       "location", // GeoJSON { type:"Point", coordinates:[lng,lat], address:"..." }
       "isAvailable", // donor availability self-toggle
       "profilePicture", // URL string (set by upload endpoint)
+      "notificationPreferences", // controlled by user settings
     ];
 
     const updates = {};
@@ -584,14 +615,28 @@ exports.respondToDonationRequest = async (req, res) => {
 // @route   POST /api/user/receive-request
 exports.makeReceiveRequest = async (req, res) => {
   try {
+    // --- Deduplication Check (prevent triple requests) ---
+    const sixtySecondsAgo = new Date(Date.now() - 60 * 1000);
+    const existingRequest = await ReceiveRequest.findOne({
+      userId: req.user._id,
+      bloodType: req.body.bloodType,
+      createdAt: { $gte: sixtySecondsAgo }
+    });
+
+    if (existingRequest) {
+      console.log(`[Deduplication] Prevented duplicate user request for blood type: ${req.body.bloodType}`);
+      return res.status(200).json(existingRequest);
+    }
+
     const newRequest = await ReceiveRequest.create({
       ...req.body,
+      isUrgent: req.body.isUrgent === true || req.body.isUrgent === "true",
       userId: req.user._id,
+      status: 'Pending',
     });
 
     // Record on blockchain
-    const { txHash, blockIndex } =
-      blockchainService.recordReceiveRequest(newRequest);
+    const { txHash, blockIndex } = blockchainService.recordReceiveRequest(newRequest);
     newRequest.blockchainTxHash = txHash;
     newRequest.blockIndex = blockIndex;
     await newRequest.save();
@@ -682,6 +727,22 @@ exports.cancelRequest = async (req, res) => {
     res.json(request);
   } catch (error) {
     res.status(400).json({ message: error.message });
+  }
+};
+
+// @desc    Get a single request by ID
+// @route   GET /api/user/requests/:type/:id
+exports.getRequestById = async (req, res) => {
+  try {
+    const { type, id } = req.params;
+    const Model = type === "donation" ? DonationRequest : ReceiveRequest;
+    const request = await Model.findOne({ _id: id, userId: req.user._id })
+      .populate("reviewedBy", "name email");
+
+    if (!request) return res.status(404).json({ message: "Request not found" });
+    res.json(request);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
   }
 };
 
@@ -800,55 +861,6 @@ exports.cancelAppointment = async (req, res) => {
 // MEDICAL RECORD
 // ─────────────────────────────────────────────────────────────────────────────
 
-// @desc    Create medical record (mandatory during onboarding — Step 2 of sign-up)
-// @route   POST /api/user/medical-record
-exports.createMedicalRecord = async (req, res) => {
-  try {
-    const existing = await MedicalRecord.findOne({ userId: req.user._id });
-    if (existing) {
-      return res.status(400).json({
-        message: "Medical record already exists. Use PUT to update.",
-      });
-    }
-    // Use new + save() so the pre-save eligibility hook fires
-    const record = new MedicalRecord({ ...req.body, userId: req.user._id });
-    await record.save();
-    res.status(201).json(record);
-  } catch (error) {
-    res.status(400).json({ message: error.message });
-  }
-};
-
-// @desc    Get own medical record
-// @route   GET /api/user/medical-record
-exports.getMedicalRecord = async (req, res) => {
-  try {
-    const record = await MedicalRecord.findOne({ userId: req.user._id });
-    if (!record)
-      return res.status(404).json({ message: "No medical record found" });
-    res.json(record);
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-};
-
-// @desc    Update own medical record  (eligibility auto-recalculates on save)
-// @route   PUT /api/user/medical-record
-exports.updateMedicalRecord = async (req, res) => {
-  try {
-    // Use findOne + save() so the pre-save eligibility hook fires (not findOneAndUpdate)
-    const record = await MedicalRecord.findOne({ userId: req.user._id });
-    if (!record)
-      return res.status(404).json({ message: "No medical record found" });
-
-    Object.assign(record, req.body);
-    await record.save();
-    res.json(record);
-  } catch (error) {
-    res.status(400).json({ message: error.message });
-  }
-};
-
 // @desc    Get eligibility status for logged-in user (blood + plasma)
 // @route   GET /api/user/eligibility
 // NOTE: Eligibility is ALWAYS computed live from the current medical record +
@@ -858,8 +870,18 @@ exports.getEligibilityStatus = async (req, res) => {
   try {
     const record = await MedicalRecord.findOne({ userId: req.user._id });
     if (!record)
-      return res.status(404).json({
-        message: "No medical record found. Complete your health profile first.",
+      return res.status(200).json({
+        blood: {
+          eligible: false,
+          reason: "No medical record found. Complete your health profile first.",
+          nextEligibleDate: null,
+        },
+        plasma: {
+          eligible: false,
+          reason: "No medical record found. Complete your health profile first.",
+          allowedVolumeML: null,
+          nextEligibleDate: null,
+        },
       });
 
     // Live calculation — always uses today's date so interval-based rules
@@ -895,6 +917,7 @@ exports.getEligibilityStatus = async (req, res) => {
         allowedVolumeML: live.plasma.allowedVolumeML,
         nextEligibleDate: live.plasma.nextEligibleDate,
       },
+
       lastBloodDonationDate: record.lastBloodDonationDate,
       lastPlasmaDonationDate: record.lastPlasmaDonationDate,
     });
@@ -1100,6 +1123,7 @@ exports.getBloodBoard = async (req, res) => {
 
     const requests = await ReceiveRequest.find(query)
       .populate("userId", "firstName lastName email phone")
+      .populate("hospitalId", "name email phone")
       .sort({ isUrgent: -1, createdAt: -1 })
       .limit(50);
 
@@ -1145,11 +1169,7 @@ exports.acceptBloodBoardRequest = async (req, res) => {
     }
 
     // 3. Check Eligibility & Compatibility
-    const { checkBloodCompatibility } = require("../utils/compatibility");
-    const isCompatible = checkBloodCompatibility(
-      record.bloodType,
-      request.bloodType,
-    );
+    const isCompatible = isBloodCompatible(record.bloodType, request.bloodType);
     if (!isCompatible) {
       return res.status(400).json({
         message: `Your blood type (${record.bloodType}) is not compatible with this request (${request.bloodType}).`,

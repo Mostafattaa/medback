@@ -103,6 +103,27 @@ paths:
         '400':
           description: Invalid or expired OTP
 
+  /api/user/resend-otp:
+    post:
+      tags: [Auth (User)]
+      summary: Resend verification OTP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+      responses:
+        '200':
+          description: New OTP sent
+        '404':
+          description: User not found
+
   /api/user/forgot-password:
     post:
       tags: [Auth (User)]
@@ -441,6 +462,44 @@ paths:
       responses:
         '200':
           description: Compatibility info (donate to / receive from)
+
+  /api/user/blood-board:
+    get:
+      tags: [Blood Board]
+      summary: Get live receive requests from the public board
+      parameters:
+        - in: query
+          name: lat
+          schema: { type: number }
+        - in: query
+          name: lng
+          schema: { type: number }
+        - in: query
+          name: radius
+          schema: { type: number, default: 15 }
+          description: Search radius in km
+      responses:
+        '200':
+          description: List of pending receive requests
+
+  /api/user/blood-board/{id}/accept:
+    post:
+      tags: [Blood Board]
+      summary: Accept a request from the board (becoming a donor)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Request accepted successfully
+        '400':
+          description: Ineligible or incompatible blood type
+        '404':
+          description: Request not found
 
   /api/user/notifications:
     get:

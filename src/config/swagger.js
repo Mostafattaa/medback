@@ -76,8 +76,21 @@ const options = {
               format: "password",
               example: "Secret123!",
             },
-            phone: { type: "string", example: "+1234567890" },
+            phone: { type: "string", example: "01012345678" },
             role: { type: "string", enum: ["User", "Admin"], default: "User" },
+            location: {
+              type: "object",
+              required: ["type", "coordinates"],
+              properties: {
+                type: { type: "string", enum: ["Point"] },
+                coordinates: {
+                  type: "array",
+                  items: { type: "number" },
+                  example: [31.24, 30.06],
+                },
+                address: { type: "string" },
+              },
+            },
           },
         },
         LoginRequest: {

@@ -19,6 +19,7 @@ const {
   logout,
   registerUser,
   verifyEmail,
+  resendOtp,
   refreshToken,
 
   // Profile & Dashboard
@@ -47,9 +48,6 @@ const {
   cancelAppointment,
 
   // Medical Record
-  createMedicalRecord,
-  getMedicalRecord,
-  updateMedicalRecord,
   getEligibilityStatus,
   getCompatibility,
 
@@ -68,6 +66,7 @@ const {
   // Blood Board
   getBloodBoard,
   acceptBloodBoardRequest,
+  getRequestById,
 } = require("../controllers/user.controller");
 const { protect, isUser } = require("../middleware/auth.middleware");
 const {
@@ -80,6 +79,7 @@ router.post("/login", login);
 //router.post("/register", registerUser);
 router.post("/register", validate(registerSchema), registerUser);
 router.post("/verify-email", verifyEmail);
+router.post("/resend-otp", resendOtp);
 router.post("/refresh-token", refreshToken);
 
 //forget passwword
@@ -123,6 +123,7 @@ router.put("/receive-request/:id", isUser, updateReceiveRequest);
 
 // My Requests — view & cancel (both donation and receive)
 router.get("/my-requests", getMyRequests); // ?type=donation|receive
+router.get("/requests/:type/:id", getRequestById);
 router.patch("/requests/:type/:id/cancel", cancelRequest); // :type = donation | receive
 
 // Donation History
@@ -136,16 +137,14 @@ router.patch("/appointments/:id/cancel", cancelAppointment);
 // Medical Record
 router.post(
   "/medical-record",
-  protect,
   validate(medicalRecordValidation.createOrUpdateRecord),
   medicalRecordController.updateMyRecord,
 );
 
-router.get("/medical-record", protect, medicalRecordController.getMyRecord);
+router.get("/medical-record", medicalRecordController.getMyRecord);
 
 router.put(
   "/medical-record",
-  protect,
   validate(medicalRecordValidation.createOrUpdateRecord),
   medicalRecordController.updateMyRecord,
 );

@@ -6,18 +6,18 @@ const createOrUpdateRecord = {
     dateOfBirth: Joi.date().required().less('now'),
     gender: Joi.string().valid('Male', 'Female').required(),
     weight: Joi.number().required().min(30).max(300), // الوزن كجم
-    height: Joi.number().min(50).max(250), // الطول سم
+    height: Joi.number().min(50).max(250).allow(null), // الطول سم
 
     
     bloodType: Joi.string().valid('O-', 'O+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+', 'unknown').required(),
 
     
-    hemoglobin: Joi.number().min(0).max(25),
-    proteinLevel: Joi.number().min(0).max(15),
-    bloodPressureSystolic: Joi.number().min(50).max(250),
-    bloodPressureDiastolic: Joi.number().min(30).max(150),
-    pulse: Joi.number().min(30).max(200),
-    temperature: Joi.number().min(35).max(43),
+    hemoglobin: Joi.number().min(0).max(25).allow(null),
+    proteinLevel: Joi.number().min(0).max(15).allow(null),
+    bloodPressureSystolic: Joi.number().min(50).max(250).allow(null),
+    bloodPressureDiastolic: Joi.number().min(30).max(150).allow(null),
+    pulse: Joi.number().min(30).max(200).allow(null),
+    temperature: Joi.number().min(35).max(43).allow(null),
 
     
     chronicDiseases: Joi.string().allow(null, ""),

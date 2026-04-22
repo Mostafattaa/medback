@@ -305,8 +305,17 @@ const PORT = process.env.PORT || 5000;
 
 // Start server
 if (process.env.VERCEL !== "1") {
-  app.listen(PORT, () => {
+  app.listen(PORT, async () => {
     console.log(`Server running on port ${PORT}`);
+
+    // Ensure DB is connected before starting cron jobs
+    try {
+      await connectDB();
+      isConnected = true;
+      console.log("Database connected for scheduler");
+    } catch (err) {
+      console.error("DB connection failed for scheduler:", err.message);
+    }
 
     // Initialize cron jobs (non-Vercel environments only)
     const SchedulerService = require("./services/scheduler.service");

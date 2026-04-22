@@ -67,7 +67,13 @@ const registerSchema = Joi.object({
         .default('User')
         .messages({
             'any.only': 'Role must be one of [User, Admin]'
-        })
+        }),
+
+    location: Joi.object({
+        type: Joi.string().valid('Point').required(),
+        coordinates: Joi.array().items(Joi.number()).length(2).required(),
+        address: Joi.string().allow('')
+    }).required()
 });
 
 const forgotPasswordSchema = Joi.object({
@@ -76,7 +82,7 @@ const forgotPasswordSchema = Joi.object({
 
 const resetPasswordSchema = Joi.object({
     email: Joi.string().email().required(),
-    otp: Joi.string().length(4).required(),
+    otp: Joi.string().length(6).required(),
     newPassword: Joi.string()
         .min(8)
         .pattern(new RegExp('^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[!@#\\$%\\^&\\*])'))

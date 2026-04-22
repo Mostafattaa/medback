@@ -40,8 +40,12 @@ exports.loginHospital = async (req, res) => {
   try {
     const { email, password } = req.body;
     const hospital = await Hospital.findOne({ email });
-    if (!hospital || !(await hospital.matchPassword(password))) {
-      return res.status(401).json({ message: "Invalid email or password" });
+    if (!hospital) {
+      return res.status(401).json({ message: "No hospital account found with this email." });
+    }
+    
+    if (!(await hospital.matchPassword(password))) {
+      return res.status(401).json({ message: "The password entered is incorrect." });
     }
     if (!hospital.isVerified) {
       return res.status(403).json({
@@ -205,6 +209,12 @@ exports.getRequests = async (req, res) => {
     if (status) filter.status = status;
     if (bloodType) filter.bloodType = bloodType;
     if (isUrgent !== undefined) filter.isUrgent = isUrgent === "true";
+
+    // Hospitals should only see their own requests (created by them or reviewed by them)
+    filter.$or = [
+      { hospitalId: req.hospital._id },
+      { reviewedBy: req.hospital._id }
+    ];
 
     let donationRequests = [];
     let receiveRequests = [];
@@ -1287,13 +1297,15 @@ exports.getDashboardStats = async (req, res) => {
         reviewedBy: hospitalId,
         status: "Pending",
       }),
-      ReceiveRequest.countDocuments({ reviewedBy: hospitalId }),
+      ReceiveRequest.countDocuments({ 
+        $or: [{ reviewedBy: hospitalId }, { hospitalId: hospitalId }] 
+      }),
       ReceiveRequest.countDocuments({
-        reviewedBy: hospitalId,
+        $or: [{ reviewedBy: hospitalId }, { hospitalId: hospitalId }],
         status: "Pending",
       }),
       ReceiveRequest.countDocuments({
-        reviewedBy: hospitalId,
+        $or: [{ reviewedBy: hospitalId }, { hospitalId: hospitalId }],
         isUrgent: true,
         status: { $in: ["Pending", "Matched"] },
       }),
