@@ -1,6 +1,5 @@
 require("./instrument.js");
 require("dotenv").config();
-require('./config/redis');
 const express = require("express");
 const morgan = require("morgan");
 const logger = require("./utils/logger");
