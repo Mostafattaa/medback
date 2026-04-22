@@ -1,22 +1,31 @@
 const Redis = require("ioredis");
 require("dotenv").config();
 
-const redis = new Redis(process.env.REDIS_URL, {
-  
-  connectTimeout: 10000, 
-  retryStrategy(times) {
-  
-    const delay = Math.min(times * 50, 2000);
-    return delay;
-  },
-  reconnectOnError(err) {
-    const targetError = "READONLY";
-    if (err.message.includes(targetError)) {
-      return true; 
+let redis = {
+  on: () => {},
+  get: () => Promise.resolve(null),
+  set: () => Promise.resolve(null),
+  del: () => Promise.resolve(null)
+};
+
+if (process.env.REDIS_URL) {
+  redis = new Redis(process.env.REDIS_URL, {
+    connectTimeout: 10000, 
+    retryStrategy(times) {
+      const delay = Math.min(times * 50, 2000);
+      return delay;
+    },
+    reconnectOnError(err) {
+      const targetError = "READONLY";
+      if (err.message.includes(targetError)) {
+        return true; 
+      }
+      return false;
     }
-    return false;
-  }
-});
+  });
+} else {
+  console.warn("REDIS_URL is missing. Redis features (like OTP) will not work.");
+}
 
 redis.on("connect", () => {
     console.log("✅ Redis Cloud: Connected!");
