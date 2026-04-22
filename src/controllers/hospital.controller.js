@@ -325,18 +325,19 @@ exports.getFulfillmentOptions = async (req, res) => {
     
     let eligibleDonors = [];
     if (hospital.location?.coordinates) {
-      const userFilter = {
+      const [lng, lat] = hospital.location.coordinates;
+      const radiusRadians = 30000 / 6378137; // 30km in radians
+
+      const candidateUsers = await User.find({
         isAvailable: true,
         role: "User",
         location: {
-          $near: {
-            $geometry: hospital.location,
-            $maxDistance: 30000, // 30km
+          $geoWithin: {
+            $centerSphere: [[lng, lat], radiusRadians],
           },
         },
-      };
+      }).select("_id location");
 
-      const candidateUsers = await User.find(userFilter).select("_id location");
       const userIds = candidateUsers.map((u) => u._id);
 
       const eligibleRecords = await MedicalRecord.find({
@@ -357,7 +358,6 @@ exports.getFulfillmentOptions = async (req, res) => {
     const hasDonors = eligibleDonors.length > 0;
     const nearbyDonors = eligibleDonors.filter((d) => {
       if (!d.location?.coordinates || !hospital.location?.coordinates) return false;
-      // Calculate distance (simplified - within 15km)
       const distance = calculateDistance(
         hospital.location.coordinates,
         d.location.coordinates
@@ -368,12 +368,13 @@ exports.getFulfillmentOptions = async (req, res) => {
     // Option 3: Alert (always available)
     let potentialDonors = 0;
     if (hospital.location?.coordinates) {
+      const [lng, lat] = hospital.location.coordinates;
+      const radiusRadians20 = 20000 / 6378137; // 20km in radians
       potentialDonors = await User.countDocuments({
         role: "User",
         location: {
-          $near: {
-            $geometry: hospital.location,
-            $maxDistance: 20000, // 20km
+          $geoWithin: {
+            $centerSphere: [[lng, lat], radiusRadians20],
           },
         },
       });
