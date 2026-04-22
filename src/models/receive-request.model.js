@@ -58,7 +58,12 @@ const receiveRequestSchema = new mongoose.Schema(
       enum: ["inventory", "donor", "alert"],
     },
 
-    // Blockchain
+    // Donor assigned to this request (if matched from public board)
+    donorId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+    },
+
     blockchainTxHash: { type: String },
     blockIndex: { type: Number },
   },

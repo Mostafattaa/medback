@@ -482,26 +482,31 @@ exports.getDashboardStats = async (req, res) => {
     const userId = req.user._id;
 
     const [
-      totalDonations,
+      completedDonations,
       pendingDonations,
       totalReceive,
       pendingReceive,
       upcomingAppointments,
       unreadNotifications,
+      boardMatches,
     ] = await Promise.all([
-      DonationRequest.countDocuments({ userId }),
+      Appointment.countDocuments({ userId, status: "Completed" }),
       DonationRequest.countDocuments({ userId, status: "Pending" }),
       ReceiveRequest.countDocuments({ userId }),
       ReceiveRequest.countDocuments({ userId, status: "Pending" }),
       Appointment.countDocuments({ userId, status: "Scheduled" }),
       Notification.countDocuments({ userId, isRead: false }),
+      ReceiveRequest.countDocuments({ donorId: userId, status: { $in: ["Matched", "Approved", "Completed"] } }),
     ]);
 
     // Eligibility snapshot
     const record = await MedicalRecord.findOne({ userId });
 
     res.json({
-      donations: { total: totalDonations, pending: pendingDonations },
+      donations: { 
+        total: completedDonations + (await ReceiveRequest.countDocuments({ donorId: userId, status: "Completed" })), 
+        pending: pendingDonations + (await ReceiveRequest.countDocuments({ donorId: userId, status: "Matched" })) 
+      },
       receiveRequests: { total: totalReceive, pending: pendingReceive },
       upcomingAppointments,
       unreadNotifications,
@@ -786,7 +791,7 @@ exports.getDonationHistory = async (req, res) => {
   try {
     const userId = req.user._id;
 
-    // Return completed appointments with all new fields
+    // 1. Get completed appointments
     const appointments = await Appointment.find({
       userId,
       status: "Completed",
@@ -796,7 +801,29 @@ exports.getDonationHistory = async (req, res) => {
       .sort({ date: -1 })
       .lean();
 
-    res.json(appointments);
+    // 2. Get completed board matches (as donor)
+    const boardMatches = await ReceiveRequest.find({
+      donorId: userId,
+      status: "Completed"
+    })
+      .populate("hospitalId", "name address")
+      .select("bloodType receivedDate blockchainTxHash blockIndex status hospitalId createdAt")
+      .lean();
+
+    // 3. Merge and format
+    const history = [
+      ...appointments.map(a => ({ ...a, type: 'Appointment' })),
+      ...boardMatches.map(b => ({ 
+        ...b, 
+        type: 'Board Contribution',
+        date: b.receivedDate || b.createdAt,
+        donationType: 'blood', // board matches are currently blood only
+        volume: 450, // standard blood volume
+        scheduledBy: b.hospitalId
+      }))
+    ].sort((a, b) => new Date(b.date) - new Date(a.date));
+
+    res.json(history);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -1184,21 +1211,31 @@ exports.acceptBloodBoardRequest = async (req, res) => {
 
     // 4. Update Request
     request.status = "Matched";
+    request.donorId = userId;
     request.reviewedBy = undefined; // matched by a user, not a hospital
     await request.save();
 
     // 5. Create Notifications
-    // To Patient
-    await Notification.create({
-      userId: request.userId._id,
-      objective: `${req.user.firstName} has accepted your blood request! They will reach out or hospital will schedule an appointment soon.`,
-      requestId: request._id,
-    });
+    // To Patient (if it's a direct user request)
+    if (request.userId) {
+      await Notification.create({
+        userId: request.userId._id || request.userId,
+        objective: `${req.user.firstName} has accepted your blood request! They will reach out or the hospital will schedule an appointment soon.`,
+        requestId: request._id,
+      });
+    } else if (request.hospitalId) {
+      // To Hospital (if request was made on behalf of patient)
+      await Notification.create({
+        hospitalId: request.hospitalId,
+        objective: `A donor (${req.user.firstName}) has accepted the blood request #${request.receiveId}.`,
+        requestId: request._id,
+      });
+    }
 
     // To Donor
     await Notification.create({
       userId: req.user._id,
-      objective: `You have accepted to donate to ${request.userId.firstName}. Thank you for your kindness!`,
+      objective: `You have accepted to donate blood. Thank you for your kindness!`,
       requestId: request._id,
     });
 
