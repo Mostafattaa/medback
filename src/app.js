@@ -1,6 +1,10 @@
+require("./instrument.js");
 require("dotenv").config();
 require('./config/redis');
 const express = require("express");
+const morgan = require("morgan");
+const logger = require("./utils/logger");
+const Sentry = require("@sentry/node");
 const cors = require("cors");
 const connectDB = require("./config/db");
 const globalErrorHandler = require("./middleware/errorMiddleware");
@@ -25,6 +29,12 @@ const authLimiter = rateLimit({
 });
 
 const app = express();
+
+app.use(morgan('combined', { 
+  stream: { write: (message) => logger.info(message.trim()) } 
+}));
+
+
 
 //Sanitization
 app.use((req, res, next) => {
@@ -281,14 +291,15 @@ app.post("/api/cron/eligibility-unlock", async (req, res) => {
 // (emergency alerts are handled under /api/hospital/send-alert)
 
 app.use((req, res, next) => {
-  const err = new AppError(
-    `Can't find ${req.originalUrl} on this server!`,
-    404,
-  );
-  next(err);
+  next(new AppError(`Can't find ${req.originalUrl} on this server!`, 404));
 });
 
+
+Sentry.setupExpressErrorHandler(app);
+
+
 app.use(globalErrorHandler);
+
 
 const PORT = process.env.PORT || 5000;
 

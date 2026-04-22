@@ -11,6 +11,7 @@ package-lock.json
 src/config/firebase-service-account.json
 #redis
 REDIS_URL
+SENTRY_DSN
 # Logs
 logs/
 *.log
