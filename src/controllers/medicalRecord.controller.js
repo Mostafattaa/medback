@@ -5,30 +5,27 @@ const { decryptPhone } = require("../utils/encryption");
  */
 exports.updateMyRecord = async (req, res) => {
   try {
-    const userId = req.user.id; 
+    const userId = req.user._id;
 
-    
     let record = await MedicalRecord.findOne({ userId });
 
     if (record) {
-      
-      Object.keys(req.body).forEach(key => {
-  if (req.body[key] !== undefined && req.body[key] !== null && req.body[key] !== "") {
-    record[key] = req.body[key];
-  }
-});
+      Object.keys(req.body).forEach((key) => {
+        if (req.body[key] === null || req.body[key] === "") {
+          record[key] = undefined;
+        } else if (req.body[key] !== undefined) {
+          record[key] = req.body[key];
+        }
+      });
     } else {
-      
       record = new MedicalRecord({
         userId,
         ...req.body,
       });
     }
 
-
     await record.save();
 
-    
     res.status(200).json({
       status: "success",
       message: "Medical record updated and eligibility status calculated.",
@@ -36,30 +33,30 @@ exports.updateMyRecord = async (req, res) => {
         blood: {
           eligible: record.bloodEligible,
           reason: record.bloodEligibilityReason,
-          nextDate: record.nextBloodEligibleDate
+          nextDate: record.nextBloodEligibleDate,
         },
         plasma: {
           eligible: record.plasmaEligible,
           reason: record.plasmaEligibilityReason,
-          allowedVolume: record.plasmaAllowedVolumeML
+          allowedVolume: record.plasmaAllowedVolumeML,
         },
-        fullRecord: record
-      }
+        fullRecord: record,
+      },
     });
   } catch (error) {
     res.status(500).json({ status: "error", message: error.message });
   }
 };
 
-
 exports.getMyRecord = async (req, res) => {
   try {
-    const record = await MedicalRecord.findOne({ userId: req.user.id });
+    const record = await MedicalRecord.findOne({ userId: req.user._id });
 
     if (!record) {
-      return res.status(404).json({ 
-        status: "error", 
-        message: "No medical record found. Please create one." 
+      return res.status(200).json({
+        status: "success",
+        data: null,
+        message: "No medical record found.",
       });
     }
 
@@ -68,6 +65,7 @@ exports.getMyRecord = async (req, res) => {
     res.status(500).json({ status: "error", message: error.message });
   }
 };
+
 
 
 exports.getRecordByUserId = async (req, res) => {
