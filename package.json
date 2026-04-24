@@ -27,6 +27,7 @@
   "dependencies": {
     "@sentry/node": "^10.49.0",
     "@sentry/profiling-node": "^10.49.0",
+    "amqplib": "^1.0.3",
     "bcryptjs": "^3.0.3",
     "cloudinary": "^1.41.3",
     "cors": "^2.8.6",

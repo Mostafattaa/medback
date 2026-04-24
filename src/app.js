@@ -1,6 +1,10 @@
 require("./instrument.js");
 require("dotenv").config();
 const express = require("express");
+const rabbitMQ = require('./utils/rabbitMQ');
+const startEmailConsumer = require('./consumers/email.consumer');
+const startNotificationConsumer = require('./consumers/notifications.consumer');
+const startEmergencyConsumer = require('./consumers/emergency.consumer');
 const morgan = require("morgan");
 const logger = require("./utils/logger");
 const Sentry = require("@sentry/node");
@@ -302,19 +306,34 @@ app.use(globalErrorHandler);
 
 const PORT = process.env.PORT || 5000;
 
-// Start server
-if (process.env.VERCEL !== "1") {
-  app.listen(PORT, async () => {
-    console.log(`Server running on port ${PORT}`);
 
-    // Ensure DB is connected before starting cron jobs
-    try {
-      await connectDB();
-      isConnected = true;
-      console.log("Database connected for scheduler");
-    } catch (err) {
-      console.error("DB connection failed for scheduler:", err.message);
+async function startServer() {
+  try {
+    
+    await connectDB();
+    isConnected = true;
+    console.log("✔ Database connected");
+
+  
+    if (process.env.VERCEL !== "1") {
+      await rabbitMQ.connect(); 
+      await startEmailConsumer(); 
+      startNotificationConsumer();
+      await startEmergencyConsumer();
+      console.log("✔ RabbitMQ and Consumers are ready");
     }
+
+    
+    app.listen(PORT, () => {
+      console.log(`🚀 Server running on port ${PORT}`);
+    });
+
+  } catch (err) {
+    console.error("❌ Setup failed during startup:", err.message);
+    process.exit(1); 
+  }
+}
+startServer();
 
     // Initialize cron jobs (non-Vercel environments only)
     const SchedulerService = require("./services/scheduler.service");
@@ -340,8 +359,8 @@ if (process.env.VERCEL !== "1") {
       });
     }
     console.log("Registered Routes:", routes.length);
-  });
-}
+  
+
 
 // Export for Vercel
 module.exports = app;

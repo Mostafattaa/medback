@@ -1,4 +1,5 @@
 const User = require("../models/user.model");
+const rabbitMQ = require('../utils/rabbitMQ');
 const redis = require('../config/redis');
 const logger = require("../utils/logger");
 const crypto = require("crypto");
@@ -26,115 +27,104 @@ const TokenBlocklist = require("../models/token-blocklist.model");
 
 // @desc    Register a new user
 // @route   POST /api/user/register
-const sendEmail = require("../utils/email.js");
+
 exports.registerUser = async (req, res) => {
-  const { firstName, lastName, email, password, role, phone, location } = req.body;
-  try {
-    const userExists = await User.findOne({ email });
-
-    if (userExists) {
-      if (userExists.isVerified) {
-        return res.status(400).json({ message: "User already exists" });
-      }
-
-      
-      const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
-
-      await redis.set(`otp:${email}`, otpCode, "EX", 600);
-
-
-      try {
-        await sendEmail({
-          email: userExists.email,
-          subject: "Welcome to MedBridge - Verify Your Account 🩺",
-          template: "otpEmail",
-          data: { name: userExists.firstName, otp: otpCode },
-          message: `Your verification code is: ${otpCode}`,
-        });
-
-        return res.status(200).json({
-          status: "success",
-          message: "Account not verified yet. A new OTP has been sent to your email.",
-          email: userExists.email,
-        });
-      } catch (emailError) {
-        return res.status(500).json({ message: "Error sending email, try again." });
-      }
-    }
-
-    const encryptedPhone = encryptPhone(phone);
-    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
-
-    const user = await User.create({
-      firstName,
-      lastName,
-      email,
-      password,
-      phone: encryptedPhone,
-      role,
-      location,
-      isVerified: false,
-    });
-
-    if (user) {
-      
-      await redis.set(`otp:${email}`, otpCode, "EX", 600);
-
-      try {
-        await sendEmail({
-          email: user.email,
-          subject: "Welcome to MedBridge - Verify Your Account 🩺",
-          template: "otpEmail",
-          data: { name: user.firstName, otp: otpCode },
-          message: `Your verification code is: ${otpCode}`,
-        });
-
-        res.status(201).json({
-          status: "success",
-          message: "Registration successful! Please check your email for the verification code.",
-          email: user.email,
-        });
-      } catch (emailError) {
-        await User.deleteOne({ email: user.email });
-        await redis.del(`otp:${email}`); 
-        return res.status(500).json({ message: "Error sending email, user deleted." });
-      }
-    }
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-};
-exports.verifyEmail = async (req, res) => {
-  try {
-    const { email, otp } = req.body;
-
-    const savedOtp = await redis.get(`otp:${email}`);
-
-
-    if (!savedOtp || savedOtp !== otp) {
-      return res.status(400).json({ message: "Invalid or expired OTP code" });
-    }
-
-    const user = await User.findOne({ email });
-    if (!user) {
-      return res.status(404).json({ message: "User not found" });
-    }
-
-    user.isVerified = true;
+    const { firstName, lastName, email, password, role, phone, location } = req.body;
     
-    await user.save({ validateBeforeSave: false });
+    try {
+        const userExists = await User.findOne({ email });
 
-    await redis.del(`otp:${email}`);
+        if (userExists) {
+            if (userExists.isVerified) {
+                return res.status(400).json({ message: "User already exists and is verified." });
+            }
 
-    res.status(200).json({
-      status: "success",
-      message: "Email Verified Successfully! You can now login.",
-    });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
+            const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+            await redis.set(`otp:${email}`, otpCode, "EX", 600);
+
+            // تعديل الإرسال هنا
+            await rabbitMQ.sendToQueue(rabbitMQ.queues.EMAILS, {
+                to: userExists.email,
+                subject: "Welcome to MedBridge - Verify Your Account 🩺",
+                template: "otpEmail",
+                templateData: { name: userExists.firstName, otp: otpCode }, // السطر ده هو اللي بيبعت الرقم
+                body: `Hello ${userExists.firstName}, your verification code is: ${otpCode}`
+            });
+
+            return res.status(200).json({
+                status: "success",
+                message: "Account not verified yet. A new OTP has been sent via Worker.",
+                email: userExists.email,
+            });
+        }
+
+        const encryptedPhone = encryptPhone(phone);
+        const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+
+        const user = await User.create({
+            firstName,
+            lastName,
+            email,
+            password,
+            phone: encryptedPhone,
+            role,
+            location,
+            isVerified: false,
+        });
+
+        if (user) {
+            await redis.set(`otp:${email}`, otpCode, "EX", 600);
+
+            // تعديل الإرسال هنا للمستخدم الجديد
+            await rabbitMQ.sendToQueue(rabbitMQ.queues.EMAILS, {
+                to: user.email,
+                subject: "Welcome to MedBridge - Verify Your Account 🩺",
+                template: "otpEmail",
+                templateData: { name: user.firstName, otp: otpCode }, // السطر ده اللي بيملى التمبلت صح
+                body: `Hello ${user.firstName}, welcome! Your code is: ${otpCode}`
+            });
+
+            return res.status(201).json({
+                status: "success",
+                message: "Registration successful! Please check your email for the code.",
+                email: user.email,
+            });
+        }
+    } catch (error) {
+        console.error("Registration Error:", error);
+        res.status(500).json({ message: error.message });
+    }
 };
 
+exports.verifyEmail = async (req, res) => {
+    try {
+        const { email, otp } = req.body;
+
+        const savedOtp = await redis.get(`otp:${email}`);
+
+        if (!savedOtp || savedOtp !== otp) {
+            return res.status(400).json({ message: "Invalid or expired OTP code" });
+        }
+
+        const user = await User.findOne({ email });
+        if (!user) {
+            return res.status(404).json({ message: "User not found" });
+        }
+
+        user.isVerified = true;
+        await user.save({ validateBeforeSave: false });
+
+        
+        await redis.del(`otp:${email}`);
+
+        res.status(200).json({
+            status: "success",
+            message: "Email Verified Successfully! You can now login.",
+        });
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+};
 // @desc    Resend OTP
 // @route   POST /api/user/resend-otp
 exports.resendOtp = async (req, res) => {

@@ -1,4 +1,5 @@
 const Hospital = require("../models/hospital.model");
+const rabbitMQ = require('../utils/rabbitMQ');
 const redis = require("../config/redis"); 
 const EmergencyAlert = require("../models/emergency-alert.model");
 const BloodInventory = require("../models/blood-inventory.model");
@@ -1580,30 +1581,40 @@ exports.assignDonorToReceiveRequest = async (req, res) => {
       });
     }
 
-    // Notify the donor
-    await Notification.create({
-      userId: donorId,
-      objective: `You have been matched to donate ${request.bloodType} blood. Appointment scheduled for ${new Date(appointmentDate).toDateString()} at ${req.hospital.name}.`,
-      appointmentId: donorAppointment._id,
-      requestId: request._id,
+    // 1. Notify the donor via RabbitMQ
+    await rabbitMQ.sendToQueue(rabbitMQ.queues.NOTIFICATIONS, {
+        userId: donorId,
+        title: "Match Found! 🩸",
+        message: `You have been matched to donate ${request.bloodType} blood. Appointment scheduled for ${new Date(appointmentDate).toDateString()} at ${req.hospital.name}.`,
+        type: "DONATION_MATCH",
+        data: { 
+            appointmentId: donorAppointment._id,
+            requestId: request._id 
+        }
     });
 
-    // Notify the patient (requester)
+    // 2. Notify the patient (requester) via RabbitMQ
     if (request.userId && patientAppointment) {
-      await Notification.create({
-        userId: request.userId._id,
-        objective: `A donor has been matched for your ${request.bloodType} blood request! Appointment scheduled for ${new Date(appointmentDate).toDateString()}.`,
-        requestId: request._id,
-        appointmentId: patientAppointment._id,
-      });
+        await rabbitMQ.sendToQueue(rabbitMQ.queues.NOTIFICATIONS, {
+            userId: request.userId._id,
+            title: "Donor Matched! 🎉",
+            message: `A donor has been matched for your ${request.bloodType} blood request! Appointment scheduled for ${new Date(appointmentDate).toDateString()}.`,
+            type: "PATIENT_MATCH",
+            data: { 
+                requestId: request._id,
+                appointmentId: patientAppointment._id 
+            }
+        });
     }
 
-    // Also notify hospital
-    await Notification.create({
-      hospitalId: req.hospital._id,
-      objective: `Donor ${donor.firstName} ${donor.lastName} assigned to receive request. Appointment scheduled for ${new Date(appointmentDate).toDateString()}.`,
-      appointmentId: donorAppointment._id,
-    });
+    // 3. Notify the hospital via RabbitMQ
+    await rabbitMQ.sendToQueue(rabbitMQ.queues.NOTIFICATIONS, {
+        hospitalId: req.hospital._id, 
+        title: "Match Assigned 🏥",
+        message: `Donor ${donor.firstName} ${donor.lastName} assigned to receive request. Appointment scheduled for ${new Date(appointmentDate).toDateString()}.`,
+        type: "HOSPITAL_UPDATE",
+        data: { appointmentId: donorAppointment._id }
+    }); 
 
     res.status(201).json({
       message: "Donor assigned and appointments scheduled successfully",

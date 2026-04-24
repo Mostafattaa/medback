@@ -59,7 +59,7 @@ const sendEmail = async (options) => {
 
   const fromEmail = process.env.EMAIL_USER || "no-reply@medbridge.com";
 
-  // 3) خيارات الإيميل
+
   const mailOptions = {
     from: `"MedBridge Team" <${fromEmail}>`,
     to: options.email,
@@ -68,11 +68,11 @@ const sendEmail = async (options) => {
     html: htmlContent,
   };
 
-  // 4) الإرسال الفعلي (داخل الدالة)
+  
   console.log("Attempting to send email to:", options.email);
   const info = await transporter.sendMail(mailOptions);
   console.log("Email sent successfully! Message ID:", info.messageId);
 };
 
-// التصدير يكون في النهاية خالص
+
 module.exports = sendEmail;

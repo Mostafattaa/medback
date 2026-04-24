@@ -5,8 +5,8 @@ const createOrUpdateRecord = {
    
     dateOfBirth: Joi.date().required().less('now'),
     gender: Joi.string().valid('Male', 'Female').required(),
-    weight: Joi.number().required().min(30).max(300), // الوزن كجم
-    height: Joi.number().min(50).max(250).allow(null), // الطول سم
+    weight: Joi.number().required().min(30).max(300),
+    height: Joi.number().min(50).max(250).allow(null), 
 
     
     bloodType: Joi.string().valid('O-', 'O+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+', 'unknown').required(),
