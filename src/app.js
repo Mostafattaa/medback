@@ -339,28 +339,32 @@ startServer();
     const SchedulerService = require("./services/scheduler.service");
     SchedulerService.initializeJobs();
 
-    // Debug: List all routes at startup
-    const routes = [];
-    if (app._router && app._router.stack) {
-      app._router.stack.forEach((middleware) => {
+    // Improved Debug: Count all routes recursively
+    const countRoutes = (stack, parentPath = "") => {
+      let count = 0;
+      stack.forEach((middleware) => {
         if (middleware.route) {
-          routes.push(
-            `${Object.keys(middleware.route.methods)} ${middleware.route.path}`,
-          );
-        } else if (middleware.name === "router") {
-          middleware.handle?.stack?.forEach((handler) => {
-            if (handler.route) {
-              routes.push(
-                `${Object.keys(handler.route.methods)} ${middleware.regexp} ${handler.route.path}`,
-              );
-            }
-          });
+          count++; // Direct route
+        } else if (middleware.name === "router" || middleware.handle?.stack) {
+          // Nested router
+          const newPath = middleware.regexp ? " (nested)" : "";
+          count += countRoutes(middleware.handle.stack, parentPath + newPath);
         }
       });
+<<<<<<< HEAD
     }
     console.log("Registered Routes:", routes.length);
   
 
+=======
+      return count;
+    };
+
+    const routeCount = app._router && app._router.stack ? countRoutes(app._router.stack) : 0;
+    console.log(`Registered Routes: ${routeCount} active endpoints`);
+  });
+}
+>>>>>>> a73932e1bf025ced656fd0ab426bf2d6f7db196c
 
 // Export for Vercel
 module.exports = app;
