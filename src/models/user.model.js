@@ -23,7 +23,7 @@ const userSchema = new mongoose.Schema(
 
     // ------------------------------------------
 
-    // GeoJSON location — enables $near queries for proximity matching & urgent broadcasts
+    // GeoJSON location —  enables $near queries for proximity matching & urgent broadcasts
     location: {
       type: {
         type: String,
