@@ -70,6 +70,34 @@ const registerSchema = Joi.object({
         })
 });
 
+const loginSchema = Joi.object({
+    email: Joi.string()
+        .email({ minDomainSegments: 2, tlds: { allow: ['com', 'net', 'org', 'edu'] } })
+        .lowercase()
+        .trim()
+        .max(50) 
+        .required()
+        .messages({
+            'string.base': 'Email must be a string',
+            'string.empty': 'Email cannot be empty',
+            'string.email': 'Please enter a valid email address',
+            'string.max': 'Email is too long',
+            'any.required': 'Email is required'
+        }),
+
+    password: Joi.string()
+        .trim()
+        .max(30)
+        .replace(/[$/]/, '') 
+        .required()
+        .messages({
+            'string.base': 'Password must be a string',
+            'string.empty': 'Password cannot be empty',
+            'string.max': 'Password is too long',
+            'any.required': 'Password is required'
+        })
+});
+
 const forgotPasswordSchema = Joi.object({
     email: Joi.string().email().required()
 });
@@ -85,6 +113,7 @@ const resetPasswordSchema = Joi.object({
 
 module.exports = { 
     registerSchema, 
+    loginSchema,
     forgotPasswordSchema, 
     resetPasswordSchema 
 };

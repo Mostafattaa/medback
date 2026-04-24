@@ -1,5 +1,6 @@
 const express = require("express");
 const { registerSchema } = require("../validations/user.validation");
+const { loginSchema } = require('../validations/user.validation');
 const {
   forgotPasswordSchema,
   resetPasswordSchema,
@@ -76,7 +77,7 @@ const {
 } = require("../middleware/upload.middleware");
 
 // ─── Public ──────────────────────────────────────────────────────────────────
-router.post("/login", login);
+router.post("/login", validate(loginSchema), login);
 //router.post("/register", registerUser);
 router.post("/register", validate(registerSchema), registerUser);
 router.post("/verify-email", verifyEmail);

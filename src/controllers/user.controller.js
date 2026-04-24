@@ -1,5 +1,6 @@
 const User = require("../models/user.model");
 const redis = require('../config/redis');
+const logger = require("../utils/logger");
 const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
 const DonationRequest = require("../models/donation-request.model");
@@ -135,50 +136,66 @@ exports.verifyEmail = async (req, res) => {
 };
 // @desc    User Login
 // @route   POST /api/user/login
-exports.login = async (req, res) => {
+exports.login = async (req, res, next) => { 
   const { email, password } = req.body;
+  
   try {
-    const user = await User.findOne({ email });
+
+    const user = await User.findOne({ email }).select("+password"); 
+
     if (!user || !(await user.matchPassword(password))) {
+      logger.warn(`Failed login attempt for email: ${email}`); 
       return res.status(401).json({ message: "Invalid email or password" });
     }
+
+    
     if (!user.isVerified) {
-      return res
-        .status(403)
-        .json({ message: "Please verify your email before logging in." });
-    }
-    if (user.isBanned) {
-      return res
-        .status(403)
-        .json({ message: "Your account has been suspended. Contact support." });
+      return res.status(403).json({ message: "Please verify your email before logging in." });
     }
 
-    // Generate both access and refresh tokens
+    if (user.isBanned) {
+      return res.status(403).json({ message: "Your account has been suspended. Contact support." });
+    }
+
+
     const accessToken = user.generateToken();
     const refreshToken = user.generateRefreshToken();
 
-    // Save refresh token to database
     user.refreshToken = refreshToken;
+   
     await user.save({ validateBeforeSave: false });
 
-    // Check if user has a medical record
+  
     const hasMedicalRecord = await MedicalRecord.exists({ userId: user._id });
 
-    res.json({
-      _id: user._id,
-      firstName: user.firstName,
-      lastName: user.lastName,
-      email: user.email,
-      role: user.role,
-      hasMedicalRecord: !!hasMedicalRecord,
-      accessToken,
-      refreshToken,
+ 
+    logger.info(`User logged in successfully: ${user.email}`);
+
+    
+    res.cookie('refreshToken', refreshToken, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'Strict',
+        maxAge: 7 * 24 * 60 * 60 * 1000 
     });
+
+    res.json({
+      status: "success",
+      data: {
+        _id: user._id,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        email: user.email,
+        role: user.role,
+        hasMedicalRecord: !!hasMedicalRecord,
+        accessToken,
+      }
+    });
+
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    next(error); 
   }
 };
-
 // @desc    User Logout
 // @route   POST /api/user/logout
 // @access  Protected
