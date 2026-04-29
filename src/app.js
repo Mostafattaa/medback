@@ -5,6 +5,9 @@ const rabbitMQ = require('./utils/rabbitMQ');
 const startEmailConsumer = require('./consumers/email.consumer');
 const startNotificationConsumer = require('./consumers/notifications.consumer');
 const startEmergencyConsumer = require('./consumers/emergency.consumer');
+const startEligibilityConsumer = require('./consumers/eligibility.consumer');
+const startInventoryConsumer = require('./consumers/inventory.consumer');
+const startAppointmentConsumer = require('./consumers/appointment.consumer');
 const morgan = require("morgan");
 const logger = require("./utils/logger");
 const Sentry = require("@sentry/node");
@@ -27,8 +30,7 @@ const globalLimiter = rateLimit({
 const authLimiter = rateLimit({
   max: 5,
   windowMs: 15 * 60 * 1000,
-  message:
-    "Too many password reset attempts, please try again after 15 minutes",
+  message: "Too many password reset attempts, please try again after 15 minutes",
 });
 
 const app = express();
@@ -37,9 +39,7 @@ app.use(morgan('combined', {
   stream: { write: (message) => logger.info(message.trim()) } 
 }));
 
-
-
-//Sanitization
+// Sanitization
 app.use((req, res, next) => {
   const sanitize = (obj) => {
     if (obj instanceof Object) {
@@ -55,7 +55,6 @@ app.use((req, res, next) => {
   };
   req.body = sanitize(req.body);
   req.params = sanitize(req.params);
-
   next();
 });
 
@@ -71,20 +70,15 @@ app.use(async (req, res, next) => {
       console.log("Database connected successfully");
     } catch (error) {
       console.error("Database connection failed:", error.message);
-      // Continue anyway - some endpoints might not need DB
     }
   }
   next();
 });
 
 // CORS Configuration
-// Production URL: https://medbackk.vercel.app
-// Allowed origins include local development and production URLs
 const corsOptions = {
   origin: function (origin, callback) {
-    // Allow requests with no origin (mobile apps, Postman, etc.)
     if (!origin) return callback(null, true);
-
     const allowedOrigins = process.env.ALLOWED_ORIGINS
       ? process.env.ALLOWED_ORIGINS.split(",").map((o) => o.trim())
       : [
@@ -94,30 +88,25 @@ const corsOptions = {
           "https://medbackk.vercel.app",
           "https://medbridgee.vercel.app",
         ];
-
-    if (
-      allowedOrigins.indexOf(origin) !== -1 ||
-      process.env.NODE_ENV === "development"
-    ) {
+    if (allowedOrigins.indexOf(origin) !== -1 || process.env.NODE_ENV === "development") {
       callback(null, true);
     } else {
       console.warn(`Blocked by CORS: ${origin}`);
-      callback(null, false); // Return false instead of Error for stability
+      callback(null, false);
     }
   },
-  credentials: true, // Allow cookies and authorization headers
+  credentials: true,
   optionsSuccessStatus: 200,
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With"],
   exposedHeaders: ["Content-Range", "X-Content-Range"],
-  maxAge: 86400, // 24 hours
+  maxAge: 86400,
 };
 
 app.use(cors(corsOptions));
 
-//limits
+// limits
 app.use("/api", globalLimiter);
-
 app.use("/api/user/forgot-password", authLimiter);
 app.use("/api/user/reset-password", authLimiter);
 
@@ -130,23 +119,14 @@ app.use(
         defaultSrc: ["'self'"],
         scriptSrc: ["'self'", "'unsafe-inline'", "https://unpkg.com"],
         styleSrc: ["'self'", "'unsafe-inline'", "https://unpkg.com"],
-        imgSrc: [
-          "'self'",
-          "data:",
-          "https://unpkg.com",
-          "https://validator.swagger.io",
-        ],
-        connectSrc: [
-          "'self'",
-          "https://unpkg.com",
-          "https://validator.swagger.io",
-        ],
+        imgSrc: ["'self'", "data:", "https://unpkg.com", "https://validator.swagger.io"],
+        connectSrc: ["'self'", "https://unpkg.com", "https://validator.swagger.io"],
       },
     },
   }),
 );
 
-// Swagger docs — serve via CDN to avoid Vercel static asset routing issues
+// Swagger docs
 app.get(["/api-docs", "/api-docs/"], (req, res) => {
   const specJson = JSON.stringify(swaggerSpec);
   const html = `<!DOCTYPE html>
@@ -192,7 +172,7 @@ app.use("/api/chatbot", require("./routes/chatbot.routes"));
 app.use("/api/blockchain", require("./routes/blockchain.routes"));
 app.use("/api/admin", require("./routes/admin.routes"));
 
-// Reschedule routes (public, token-based)
+// Reschedule routes
 const rescheduleController = require("./controllers/reschedule.controller");
 app.get("/api/reschedule/:token", rescheduleController.getRescheduleDetails);
 app.post("/api/reschedule/:token", rescheduleController.rescheduleAppointment);
@@ -205,7 +185,7 @@ app.get("/", (req, res) => {
   });
 });
 
-// Health check endpoint
+// Health check
 app.get("/health", (req, res) => {
   res.json({
     status: "ok",
@@ -219,152 +199,103 @@ app.get("/health", (req, res) => {
   });
 });
 
-// Job monitoring endpoint — last 10 executions per job
+// Job monitoring
 app.get("/api/admin/job-logs", async (req, res) => {
   const secret = req.headers["x-cron-secret"];
-  if (secret !== process.env.CRON_SECRET) {
-    return res.status(401).json({ message: "Unauthorized" });
-  }
+  if (secret !== process.env.CRON_SECRET) return res.status(401).json({ message: "Unauthorized" });
   try {
     const JobLog = require("./models/job-log.model");
-    const logs = await JobLog.find()
-      .sort({ startTime: -1 })
-      .limit(50)
-      .lean();
+    const logs = await JobLog.find().sort({ startTime: -1 }).limit(50).lean();
     res.json({ logs });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 });
 
-// Cron endpoint — reset plasmaDonationsThisYear every Jan 1
-// Called by Vercel Cron (configure in vercel.json) or any external scheduler
+// Cron - Reset Plasma
 app.post("/api/cron/reset-plasma-counter", async (req, res) => {
-  // Simple secret check to prevent unauthorized calls
   const secret = req.headers["x-cron-secret"];
-  if (secret !== process.env.CRON_SECRET) {
-    return res.status(401).json({ message: "Unauthorized" });
-  }
+  if (secret !== process.env.CRON_SECRET) return res.status(401).json({ message: "Unauthorized" });
   try {
     const MedicalRecord = require("./models/medical-record.model");
-    const result = await MedicalRecord.updateMany(
-      { plasmaDonationsThisYear: { $gt: 0 } },
-      { $set: { plasmaDonationsThisYear: 0 } },
-    );
-    console.log(
-      `[CRON] Plasma counter reset for ${result.modifiedCount} records.`,
-    );
-    res.json({
-      message: "Plasma donation counters reset.",
-      updated: result.modifiedCount,
-    });
+    const result = await MedicalRecord.updateMany({ plasmaDonationsThisYear: { $gt: 0 } }, { $set: { plasmaDonationsThisYear: 0 } });
+    res.json({ message: "Plasma donation counters reset.", updated: result.modifiedCount });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 });
 
-// Cron endpoint — daily eligibility unlock process
-// Called by Vercel Cron daily at 00:00 UTC
+// Cron - Eligibility
 app.post("/api/cron/eligibility-unlock", async (req, res) => {
-  // Simple secret check to prevent unauthorized calls
   const secret = req.headers["x-cron-secret"];
-  if (secret !== process.env.CRON_SECRET) {
-    return res.status(401).json({ message: "Unauthorized" });
-  }
+  if (secret !== process.env.CRON_SECRET) return res.status(401).json({ message: "Unauthorized" });
   try {
     const EligibilityService = require("./services/eligibility.service");
     const result = await EligibilityService.processEligibilityUnlocks();
-    
-    console.log(`[CRON] Eligibility unlock completed:`, result);
-    
-    res.json({
-      message: "Eligibility unlock process completed.",
-      summary: result
-    });
+    res.json({ message: "Eligibility unlock process completed.", summary: result });
   } catch (error) {
-    console.error("[CRON] Eligibility unlock failed:", error);
-    res.status(500).json({ 
-      message: "Eligibility unlock process failed",
-      error: error.message 
-    });
+    res.status(500).json({ message: "Eligibility unlock process failed", error: error.message });
   }
 });
-
-//alert
-// (emergency alerts are handled under /api/hospital/send-alert)
 
 app.use((req, res, next) => {
   next(new AppError(`Can't find ${req.originalUrl} on this server!`, 404));
 });
 
-
 Sentry.setupExpressErrorHandler(app);
-
-
 app.use(globalErrorHandler);
-
 
 const PORT = process.env.PORT || 5000;
 
-
 async function startServer() {
   try {
-    
     await connectDB();
     isConnected = true;
     console.log("✔ Database connected");
 
-  
     if (process.env.VERCEL !== "1") {
-      await rabbitMQ.connect(); 
-      await startEmailConsumer(); 
-      startNotificationConsumer();
-      await startEmergencyConsumer();
-      console.log("✔ RabbitMQ and Consumers are ready");
+      try {
+        await rabbitMQ.connect(); 
+        await startEmailConsumer(); 
+        startNotificationConsumer();
+        await startEmergencyConsumer();
+        await startInventoryConsumer();
+        await startAppointmentConsumer();
+        await startEligibilityConsumer();
+        console.log("✔ RabbitMQ and Consumers are ready");
+      } catch (mqErr) {
+        console.error("⚠ RabbitMQ initialization skipped/failed:", mqErr.message);
+      }
     }
 
-    
     app.listen(PORT, () => {
       console.log(`🚀 Server running on port ${PORT}`);
+      
+      // Run Scheduler and Route Count after server starts
+      const SchedulerService = require("./services/scheduler.service");
+      SchedulerService.initializeJobs();
+
+      const countRoutes = (stack, parentPath = "") => {
+        let count = 0;
+        stack.forEach((middleware) => {
+          if (middleware.route) count++;
+          else if (middleware.name === "router" || middleware.handle?.stack) {
+            count += countRoutes(middleware.handle.stack);
+          }
+        });
+        return count;
+      };
+      const routeCount = app._router && app._router.stack ? countRoutes(app._router.stack) : 0;
+      console.log(`Registered Routes: ${routeCount} active endpoints`);
     });
 
   } catch (err) {
     console.error("❌ Setup failed during startup:", err.message);
-    process.exit(1); 
+    // Only exit if Database fails, otherwise keep trying
+    if (err.message.includes("Database")) process.exit(1);
   }
 }
+
 startServer();
 
-    // Initialize cron jobs (non-Vercel environments only)
-    const SchedulerService = require("./services/scheduler.service");
-    SchedulerService.initializeJobs();
-
-    // Improved Debug: Count all routes recursively
-    const countRoutes = (stack, parentPath = "") => {
-      let count = 0;
-      stack.forEach((middleware) => {
-        if (middleware.route) {
-          count++; // Direct route
-        } else if (middleware.name === "router" || middleware.handle?.stack) {
-          // Nested router
-          const newPath = middleware.regexp ? " (nested)" : "";
-          count += countRoutes(middleware.handle.stack, parentPath + newPath);
-        }
-      });
-<<<<<<< HEAD
-    }
-    console.log("Registered Routes:", routes.length);
-  
-
-=======
-      return count;
-    };
-
-    const routeCount = app._router && app._router.stack ? countRoutes(app._router.stack) : 0;
-    console.log(`Registered Routes: ${routeCount} active endpoints`);
-  });
-}
->>>>>>> a73932e1bf025ced656fd0ab426bf2d6f7db196c
-
-// Export for Vercel
 module.exports = app;

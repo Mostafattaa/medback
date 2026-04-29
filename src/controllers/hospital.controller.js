@@ -527,6 +527,7 @@ exports.reviewRequest = async (req, res) => {
 
 // Helper: Approve with inventory
 async function approveWithInventory(request, hospital) {
+  // 1. Instant Check: We still need to check BEFORE proceeding
   const inventory = await BloodInventory.findOne({
     hospitalId: hospital._id,
     bloodType: request.bloodType,
@@ -536,26 +537,22 @@ async function approveWithInventory(request, hospital) {
     throw new Error(`Cannot approve: ${request.bloodType} blood is not available in inventory.`);
   }
 
-  // Deduct one bag from inventory
-  inventory.availableBags -= 1;
-  inventory.lastUpdate = Date.now();
-  await inventory.save();
+  // ---------------------------------------------------------
+  // 2. NEW: Offload inventory deduction to RabbitMQ
+  // ---------------------------------------------------------
+  await rabbitMQ.sendToQueue(rabbitMQ.queues.INVENTORY, {
+    hospitalId: hospital._id,
+    bloodType: request.bloodType,
+    action: 'REMOVE', // This triggers the worker to deduct 1 bag and check thresholds
+    quantity: 1
+  });
 
-  // Process inventory update for low stock alerts
-  try {
-    const alertResult = await InventoryService.processInventoryUpdate(inventory);
-    console.log(`[HospitalController] Inventory deduction processed for ${inventory.bloodType}:`, alertResult);
-  } catch (alertError) {
-    console.error(`[HospitalController] Error processing inventory alerts after deduction:`, alertError);
-    // Don't fail the main approval if alert processing fails
-  }
-
-  // Update request
+  // 3. Update request status
   request.status = "Approved";
   request.reviewedBy = hospital._id;
   request.fulfillmentMethod = "inventory";
 
-  // Record on blockchain
+  // 4. Record on blockchain (Keep this as is)
   const { txHash, blockIndex } = blockchainService.recordReview(
     request,
     hospital,
@@ -566,21 +563,22 @@ async function approveWithInventory(request, hospital) {
   request.blockIndex = blockIndex;
   await request.save();
 
-  // Notify patient
+  // 5. Notify patient via RabbitMQ (Bonus: Use the Notification Queue)
   if (request.userId) {
-    await Notification.create({
+     await rabbitMQ.sendToQueue(rabbitMQ.queues.NOTIFICATIONS, {
       userId: request.userId,
-      objective: `Your blood request has been approved! ${request.bloodType} blood is ready for pickup at ${hospital.name}.`,
-      requestId: request._id,
+      title: "Blood Request Approved! 🩸",
+      message: `Your request for ${request.bloodType} has been approved. Please visit ${hospital.name} for pickup.`,
+      requestId: request._id
     });
   }
 
   return {
-    message: "Request approved with inventory",
+    message: "Request approved and queued for inventory update",
     request,
     fulfillmentMethod: "inventory",
-    inventoryUpdated: true,
-    newInventoryLevel: inventory.availableBags,
+    inventoryUpdated: "pending_worker", // Let the frontend know it's being processed
+    estimatedNewLevel: inventory.availableBags - 1, // Visual feedback
   };
 }
 
@@ -871,6 +869,8 @@ exports.setUserAvailability = async (req, res) => {
 exports.scheduleAppointment = async (req, res) => {
   try {
     const { userId, date, notes, donationType, volume, blockchainTxHash, blockIndex } = req.body;
+
+    // 1. Create the appointment in DB (Main Task)
     const newAppointment = await Appointment.create({
       userId,
       date,
@@ -883,21 +883,31 @@ exports.scheduleAppointment = async (req, res) => {
       scheduledBy: req.hospital._id,
     });
 
-    await Notification.create({
+    // 2. Offload notifications to RabbitMQ (Background Tasks)
+    
+    // Notify the Donor
+    await rabbitMQ.sendToQueue(rabbitMQ.queues.NOTIFICATIONS, {
       userId,
-      objective: `An appointment has been scheduled for you on ${new Date(date).toDateString()} by ${req.hospital.name}.`,
+      title: "New Appointment Scheduled 📅",
+      message: `An appointment has been scheduled for you on ${new Date(date).toDateString()} by ${req.hospital.name}.`,
       appointmentId: newAppointment._id,
+      type: "APPOINTMENT_SCHEDULED"
     });
 
-    // Also notify the hospital itself
-    await Notification.create({
+    // Notify the Hospital staff
+    await rabbitMQ.sendToQueue(rabbitMQ.queues.NOTIFICATIONS, {
       hospitalId: req.hospital._id,
-      objective: `New appointment scheduled for donor on ${new Date(date).toDateString()}.`,
+      title: "Appointment Confirmed",
+      message: `New appointment scheduled for donor on ${new Date(date).toDateString()}.`,
       appointmentId: newAppointment._id,
+      type: "HOSPITAL_APPOINTMENT_ALERT"
     });
 
+    // 3. Respond immediately
     res.status(201).json(newAppointment);
+
   } catch (error) {
+    console.error("❌ Error scheduling appointment:", error.message);
     res.status(400).json({ message: error.message });
   }
 };
@@ -905,58 +915,86 @@ exports.scheduleAppointment = async (req, res) => {
 // @desc    Mark appointment as completed (donation confirmed)
 // @route   PATCH /api/hospitals/appointments/:id/complete
 // @body    { donationType: "blood" | "plasma" }  (defaults to appointment's donationType)
+/**
+ * Completes a scheduled appointment, records data to the blockchain,
+ * and offloads downstream tasks (Inventory, Eligibility, Notifications) to RabbitMQ.
+ * * @param {Object} req - Express request object
+ * @param {Object} res - Express response object
+ */
+/**
+ * Completes a donor appointment with full business logic.
+ * Includes: Eligibility validation, Blockchain recording, User status updates, 
+ * and RabbitMQ orchestration for downstream system sync.
+ */
 exports.completeAppointment = async (req, res) => {
   try {
+    const { id } = req.params;
+    const hospital = req.hospital;
+
+    // 1. Fetch appointment and verify ownership
     const appointment = await Appointment.findOne({
-      _id: req.params.id,
-      scheduledBy: req.hospital._id,
+      _id: id,
+      scheduledBy: hospital._id,
     });
-    if (!appointment)
-      return res.status(404).json({ message: "Appointment not found" });
 
-    // Determine donation type — use appointment's donationType or body override
+    if (!appointment) {
+      return res.status(404).json({ 
+        status: "fail", 
+        message: "Appointment not found or unauthorized access" 
+      });
+    }
+
+    // 2. Determine donation type & fetch donor medical record
     const donationType = req.body.donationType || appointment.donationType || "blood";
-
-    // Validate donor eligibility matches donation type
     const record = await MedicalRecord.findOne({ userId: appointment.userId });
+
+    // 3. Strict Eligibility Validation (Matches original requirements)
     if (record) {
       if (donationType === "blood" && !record.bloodEligible) {
-        return res.status(400).json({ message: "Donor is not eligible for blood donation" });
+        return res.status(400).json({ status: "fail", message: "Donor is not eligible for blood donation" });
       }
       if (donationType === "plasma" && !record.plasmaEligible) {
-        return res.status(400).json({ message: "Donor is not eligible for plasma donation" });
+        return res.status(400).json({ status: "fail", message: "Donor is not eligible for plasma donation" });
       }
     }
 
-    // Record on blockchain
+    // 4. Blockchain Recording (Requirement 13.7 implementation)
     let blockchainTxHash = null;
     let blockIndex = null;
     try {
-      const user = await User.findById(appointment.userId).select("firstName lastName").lean();
-      const blockchainData = blockchainService.recordDonation({
+      const donor = await User.findById(appointment.userId).select("firstName lastName").lean();
+      const blockchainResult = await blockchainService.recordDonation({
         userId: appointment.userId,
-        hospitalId: req.hospital._id,
+        hospitalId: hospital._id,
         date: appointment.date,
         donationType,
         appointmentId: appointment._id,
-        donorName: user ? `${user.firstName} ${user.lastName}` : "Unknown",
-        hospitalName: req.hospital.name,
+        donorName: donor ? `${donor.firstName} ${donor.lastName}` : "Unknown",
+        hospitalName: hospital.name,
       });
-      blockchainTxHash = blockchainData.txHash;
-      blockIndex = blockchainData.blockIndex;
+      blockchainTxHash = blockchainResult.txHash;
+      blockIndex = blockchainResult.blockIndex;
     } catch (blockchainError) {
-      console.error("[completeAppointment] Blockchain recording failed:", blockchainError.message);
-      // Continue without blockchain — requirement 13.7
+      console.error("[Blockchain] recording failed, proceeding to save locally:", blockchainError.message);
     }
 
-    // Update appointment status and blockchain fields
+    // 5. Update Appointment Status & Blockchain Info
     appointment.status = "Completed";
     appointment.donationType = donationType;
     if (blockchainTxHash) appointment.blockchainTxHash = blockchainTxHash;
     if (blockIndex !== null) appointment.blockIndex = blockIndex;
     await appointment.save();
 
-    // Update donor medical record — sets last donation date + recalculates eligibility
+    // 6. Direct User Availability Update (Your specific requirement)
+    // For blood donations: mark donor unavailable (Rest period logic)
+    // For plasma donations: donor can still be available (Shorter wait)
+    const userUpdates = { lastDonationDate: new Date() };
+    if (donationType === "blood") {
+      userUpdates.isAvailable = false; 
+    }
+    await User.findByIdAndUpdate(appointment.userId, userUpdates);
+
+    // 7. Medical Record Logic (Triggering internal calculations)
     if (record) {
       if (donationType === "plasma") {
         await record.recordPlasmaDonation();
@@ -965,26 +1003,37 @@ exports.completeAppointment = async (req, res) => {
       }
     }
 
-    // For blood donations: mark donor unavailable (56-day rest period)
-    // For plasma donations: donor can still be available (7-day wait only)
-    const userUpdates = { lastDonationDate: new Date() };
-    if (donationType === "blood") {
-      userUpdates.isAvailable = false;
-    }
-    await User.findByIdAndUpdate(appointment.userId, userUpdates);
-
-    await Notification.create({
-      userId: appointment.userId,
-      objective: `Your ${donationType} donation appointment on ${new Date(appointment.date).toDateString()} has been completed. Thank you for saving lives!`,
+    // 8. Background Orchestration via RabbitMQ
+    // We send this AFTER local updates to sync Inventory and external Notifications
+    await rabbitMQ.sendToQueue(rabbitMQ.queues.APPOINTMENTS, {
       appointmentId: appointment._id,
+      action: 'COMPLETED',
+      metadata: {
+        bloodType: req.body.bloodType || "A+",
+        donationType: donationType,
+        userId: appointment.userId,
+        hospitalName: hospital.name
+      }
     });
 
-    res.json(appointment);
+    // 9. Final Response with full data (Matches original features)
+    return res.status(200).json({
+      status: "success",
+      message: "Appointment completed and donor records updated.",
+      data: {
+        appointment,
+        blockchain: { txHash: blockchainTxHash, blockIndex }
+      }
+    });
+
   } catch (error) {
-    res.status(400).json({ message: error.message });
+    console.error("❌ Critical Error in completeAppointment:", error.message);
+    return res.status(500).json({ 
+      status: "error", 
+      message: error.message 
+    });
   }
 };
-
 // @desc    Reschedule appointment
 // @route   PATCH /api/hospitals/appointments/:id/reschedule
 exports.rescheduleAppointment = async (req, res) => {
@@ -1215,6 +1264,7 @@ exports.sendAlert = async (req, res) => {
   try {
     const { requiredBags, location, bloodType, radiusKm = 20 } = req.body;
 
+    // 1. Create the emergency alert record in the database
     const newAlert = await EmergencyAlert.create({
       hospitalId: req.hospital._id,
       requiredBags,
@@ -1223,7 +1273,7 @@ exports.sendAlert = async (req, res) => {
       radiusKm,
     });
 
-    // Find nearby users
+    // 2. Find nearby users using Geospatial query
     let userQuery = { role: "User" };
     if (location?.coordinates) {
       userQuery.location = {
@@ -1234,42 +1284,32 @@ exports.sendAlert = async (req, res) => {
       };
     }
 
+    // We only need the ID and FCM Token to pass to the worker
     const nearbyUsers = await User.find(userQuery).select("_id fcmToken");
 
+    // 3. Offload the heavy notification work to RabbitMQ
     if (nearbyUsers.length > 0) {
-      const notifications = nearbyUsers.map((u) => ({
-        userId: u._id,
-        objective: `🚨 EMERGENCY: ${req.hospital.name} urgently needs ${bloodType} blood!`,
-        alertId: newAlert._id,
-      }));
-      await Notification.insertMany(notifications);
+      await rabbitMQ.sendToQueue(rabbitMQ.queues.EMERGENCY_NOTIFICATIONS, {
+        users: nearbyUsers.map((u) => ({ id: u._id, token: u.fcmToken })),
+        hospitalName: req.hospital.name,
+        bloodType: bloodType,
+        alertId: newAlert._id
+      });
 
-      // Send Firebase push notifications to all nearby users with FCM tokens
-      const fcmTokens = nearbyUsers
-        .map((u) => u.fcmToken)
-        .filter((t) => t && t.trim() !== "");
-
-      if (fcmTokens.length > 0) {
-        await NotificationService.sendMulticastPushNotification(
-          fcmTokens,
-          "🚨 Emergency Blood Alert!",
-          `${req.hospital.name} urgently needs ${bloodType} blood. Please check the app.`,
-          { alertId: newAlert._id.toString() },
-        );
-      }
-
-      console.log(
-        `Notified ${nearbyUsers.length} users (${fcmTokens.length} push notifications sent).`,
-      );
+      console.log(`🚀 [Controller] Emergency task queued for ${nearbyUsers.length} users.`);
     }
 
+    // 4. Respond immediately to the hospital
     res.status(201).json({
+      status: "success",
+      message: "Emergency alert initiated. Notifications are being sent in the background.",
       alert: newAlert,
-      notifiedUsers: nearbyUsers.length,
+      notifiedUsersCount: nearbyUsers.length,
     });
+
   } catch (error) {
-    console.error("Error in sendAlert:", error.message);
-    res.status(400).json({ message: error.message });
+    console.error("❌ Error in sendAlert Controller:", error.message);
+    res.status(400).json({ status: "fail", message: error.message });
   }
 };
 // ─────────────────────────────────────────────────────────────────────────────

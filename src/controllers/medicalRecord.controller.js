@@ -1,5 +1,6 @@
 const MedicalRecord = require("../models/medical-record.model");
 const { decryptPhone } = require("../utils/encryption");
+const rabbitMQ = require("../utils/rabbitMQ");
 /**
  * (Auto-calculation happens in the model)
  */
@@ -26,20 +27,29 @@ exports.updateMyRecord = async (req, res) => {
 
     await record.save();
 
+    if (record.permanentlyDeferred) {
+        await rabbitMQ.sendToQueue(rabbitMQ.queues.NOTIFICATIONS, {
+            userId: userId,
+            title: "Medical Status Update ⚠️",
+            message: "Your eligibility status has been updated based on recent medical info. Please check your profile.",
+            type: "ELIGIBILITY_CRITICAL"
+        });
+
+        await rabbitMQ.sendToQueue(rabbitMQ.queues.EMAILS, {
+            to: req.user.email,
+            subject: "Important Medical Eligibility Update",
+            template: "medical_deferral",
+            reason: record.permanentDeferralReason
+        });
+    }
+
+    
     res.status(200).json({
       status: "success",
       message: "Medical record updated and eligibility status calculated.",
       data: {
-        blood: {
-          eligible: record.bloodEligible,
-          reason: record.bloodEligibilityReason,
-          nextDate: record.nextBloodEligibleDate,
-        },
-        plasma: {
-          eligible: record.plasmaEligible,
-          reason: record.plasmaEligibilityReason,
-          allowedVolume: record.plasmaAllowedVolumeML,
-        },
+        blood: { eligible: record.bloodEligible, nextDate: record.nextBloodEligibleDate },
+        plasma: { eligible: record.plasmaEligible, allowedVolume: record.plasmaAllowedVolumeML },
         fullRecord: record,
       },
     });
@@ -47,7 +57,6 @@ exports.updateMyRecord = async (req, res) => {
     res.status(500).json({ status: "error", message: error.message });
   }
 };
-
 exports.getMyRecord = async (req, res) => {
   try {
     const record = await MedicalRecord.findOne({ userId: req.user._id });
