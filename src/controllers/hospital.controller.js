@@ -894,6 +894,23 @@ exports.scheduleAppointment = async (req, res) => {
       type: "APPOINTMENT_SCHEDULED"
     });
 
+    const donorUser = await User.findById(userId);
+    if (donorUser && donorUser.email) {
+      await rabbitMQ.sendToQueue(rabbitMQ.queues.EMAILS, {
+        to: donorUser.email,
+        subject: "Appointment Confirmed - MedBridge",
+        html: `
+          <div style="font-family: Arial, sans-serif; padding: 20px;">
+            <h2 style="color: #b7131a;">Appointment Confirmation</h2>
+            <p>Hello ${donorUser.firstName},</p>
+            <p>An appointment has been successfully scheduled for you by <strong>${req.hospital.name}</strong> on <strong>${new Date(newAppointment.date).toLocaleString()}</strong>.</p>
+            <p>Thank you for your commitment to saving lives!</p>
+            <p>Best regards,<br/>The MedBridge Team</p>
+          </div>
+        `,
+      });
+    }
+
     // Notify the Hospital staff
     await rabbitMQ.sendToQueue(rabbitMQ.queues.NOTIFICATIONS, {
       hospitalId: req.hospital._id,

@@ -830,6 +830,21 @@ exports.bookAppointment = async (req, res) => {
       // If user provides hospitalId in body it maps to scheduledBy
       ...(req.body.hospitalId && { scheduledBy: req.body.hospitalId }),
     });
+
+    await rabbitMQ.sendToQueue(rabbitMQ.queues.EMAILS, {
+      to: req.user.email,
+      subject: "Appointment Confirmed - MedBridge",
+      html: `
+        <div style="font-family: Arial, sans-serif; padding: 20px;">
+          <h2 style="color: #b7131a;">Appointment Confirmation</h2>
+          <p>Hello ${req.user.firstName},</p>
+          <p>Your appointment has been successfully scheduled for <strong>${new Date(newAppointment.date).toLocaleString()}</strong>.</p>
+          <p>Thank you for your commitment to saving lives!</p>
+          <p>Best regards,<br/>The MedBridge Team</p>
+        </div>
+      `,
+    });
+
     res.status(201).json(newAppointment);
   } catch (error) {
     res.status(400).json({ message: error.message });
