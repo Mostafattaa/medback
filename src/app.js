@@ -61,7 +61,6 @@ app.use((req, res, next) => {
 // Database connection state (lazy initialization)
 let isConnected = false;
 
-// Middleware to ensure DB connection before handling requests
 app.use(async (req, res, next) => {
   if (!isConnected) {
     try {
@@ -69,7 +68,8 @@ app.use(async (req, res, next) => {
       isConnected = true;
       console.log("Database connected successfully");
     } catch (error) {
-      console.error("Database connection failed:", error.message);
+      console.error("Database connection failed in middleware:", error.message);
+      return res.status(500).json({ status: 'error', message: 'Database connection failed' });
     }
   }
   next();
