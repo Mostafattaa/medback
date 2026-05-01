@@ -137,12 +137,12 @@ exports.resendOtp = async (req, res) => {
     const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
     await redis.set(`otp:${email}`, otpCode, "EX", 600);
 
-    await sendEmail({
-      email: user.email,
+    await rabbitMQ.sendToQueue(rabbitMQ.queues.EMAILS, {
+      to: user.email,
       subject: "MedBridge - Your New Verification Code 🩺",
       template: "otpEmail",
-      data: { name: user.firstName, otp: otpCode },
-      message: `Your verification code is: ${otpCode}`,
+      templateData: { name: user.firstName, otp: otpCode },
+      body: `Your verification code is: ${otpCode}`,
     });
 
     res.json({ message: "A new verification code has been sent to your email." });
@@ -384,37 +384,22 @@ exports.forgotPassword = async (req, res) => {
     }
 
     const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
-    
     const hashedOtp = crypto.createHash("sha256").update(otpCode).digest("hex");
 
-    try {
-      await sendEmail({
-        email: user.email,
-        subject: "Your Password Reset Code",
-        template: "otpEmail",
-        data: {
-          name: user.firstName,
-          otp: otpCode,
-        },
-      });
+    await redis.set(`resetOtp:${email}`, hashedOtp, "EX", 600);
 
+    await rabbitMQ.sendToQueue(rabbitMQ.queues.EMAILS, {
+      to: user.email,
+      subject: "Your Password Reset Code",
+      template: "otpEmail",
+      templateData: { name: user.firstName, otp: otpCode },
+      body: `Your password reset code is: ${otpCode}`,
+    });
 
-      await redis.set(`resetOtp:${email}`, hashedOtp, "EX", 600);
-
-      res.status(200).json({ 
-        status: "success", 
-        message: "OTP sent to your email!" 
-      });
-
-    } catch (emailError) {
-     
-      await redis.del(`resetOtp:${email}`);
-      
-      return res.status(500).json({ 
-        status: "error", 
-        message: "Error sending email. Please try again later." 
-      });
-    }
+    res.status(200).json({ 
+      status: "success", 
+      message: "OTP sent to your email!" 
+    });
 
   } catch (error) {
     res.status(500).json({

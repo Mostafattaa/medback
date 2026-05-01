@@ -26,7 +26,7 @@ const processAppointmentUpdate = async (content) => {
 
         switch (action.toUpperCase()) {
             case 'COMPLETED':
-                await handleCompletion(appointment);
+                await handleCompletion(appointment, metadata);
                 break;
 
             case 'CANCELLED':
@@ -55,14 +55,14 @@ const processAppointmentUpdate = async (content) => {
  * Logic when an appointment is successfully completed
  * Triggers multiple downstream workers
  */
-async function handleCompletion(appointment) {
+async function handleCompletion(appointment, metadata) {
     // 1. Mark as completed in DB
     await appointment.markCompleted();
 
     // 2. Trigger Inventory Worker: Add a bag
     await rabbitMQ.sendToQueue(rabbitMQ.queues.INVENTORY, {
         hospitalId: appointment.scheduledBy._id,
-        bloodType: metadata?.bloodType || "A+", // Ideally passed in content
+        bloodType: metadata?.bloodType || appointment.donationType || "A+",
         action: 'ADD',
         quantity: 1
     });
