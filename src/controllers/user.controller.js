@@ -334,7 +334,7 @@ exports.updateProfile = async (req, res) => {
 
     const updates = {};
 
-    allowedFields.forEach((field) => {
+    for (const field of allowedFields) {
       if (req.body[field] !== undefined) {
         if (field === "phone") {
           updates[field] = encryptPhone(req.body[field]);
@@ -350,7 +350,7 @@ exports.updateProfile = async (req, res) => {
           updates[field] = req.body[field];
         }
       }
-    });
+    }
 
     // Ensure location is valid GeoJSON if provided
     if (updates.location) {
