@@ -831,18 +831,30 @@ exports.bookAppointment = async (req, res) => {
       ...(req.body.hospitalId && { scheduledBy: req.body.hospitalId }),
     });
 
+    const appDate = new Date(newAppointment.date);
+    let hospitalName = "the hospital";
+    let hospitalAddress = "";
+
+    if (newAppointment.scheduledBy) {
+      const hospital = await require("../models/hospital.model").findById(newAppointment.scheduledBy);
+      if (hospital) {
+        hospitalName = hospital.name;
+        hospitalAddress = hospital.address;
+      }
+    }
+
     await rabbitMQ.sendToQueue(rabbitMQ.queues.EMAILS, {
       to: req.user.email,
-      subject: "Appointment Confirmed - MedBridge",
-      html: `
-        <div style="font-family: Arial, sans-serif; padding: 20px;">
-          <h2 style="color: #b7131a;">Appointment Confirmation</h2>
-          <p>Hello ${req.user.firstName},</p>
-          <p>Your appointment has been successfully scheduled for <strong>${new Date(newAppointment.date).toLocaleString()}</strong>.</p>
-          <p>Thank you for your commitment to saving lives!</p>
-          <p>Best regards,<br/>The MedBridge Team</p>
-        </div>
-      `,
+      subject: "Your Appointment is Confirmed! 🩸 - MedBridge",
+      template: "appointmentConfirmation",
+      templateData: {
+        name: req.user.firstName,
+        hospitalName: hospitalName,
+        appointmentDate: appDate.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }),
+        appointmentTime: appDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }),
+        hospitalAddress: hospitalAddress,
+        frontendUrl: process.env.FRONTEND_URL || "https://medbridgee.vercel.app"
+      }
     });
 
     res.status(201).json(newAppointment);

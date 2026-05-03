@@ -290,7 +290,7 @@ class NotificationService {
 
   static async sendEmail(to, subject, templateName, replacements) {
     try {
-      const { sendEmail: unifiedSendEmail } = require("../utils/email");
+      const unifiedSendEmail = require("../utils/email");
       return await unifiedSendEmail({
         email: to,
         subject,

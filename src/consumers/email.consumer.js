@@ -3,12 +3,11 @@ const emailService = require('../utils/email');
 const logger = require('../utils/logger');
 
 const processEmailMessage = async (content) => {
-    const { to, subject, body, template, templateData, retryCount = 0 } = content;
+    const { to, subject, body, html, template, templateData, retryCount = 0 } = content;
 
     try {
-        logger.info(`📧 Worker: Sending [${template || 'Plain Text'}] email to: ${to}`);
+        logger.info(`📧 Worker: Sending [${template || (html ? 'HTML' : 'Plain Text')}] email to: ${to}`);
 
-        
         const sendEmailFn = emailService.sendEmail || emailService;
 
         if (typeof sendEmailFn !== 'function') {
@@ -20,7 +19,8 @@ const processEmailMessage = async (content) => {
             subject: subject,
             template: template,
             data: templateData,
-            message: body
+            message: body,
+            html: html
         });
 
         logger.info(`✅ Email delivered successfully to: ${to}`);

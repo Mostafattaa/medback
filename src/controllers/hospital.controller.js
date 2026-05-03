@@ -896,18 +896,19 @@ exports.scheduleAppointment = async (req, res) => {
 
     const donorUser = await User.findById(userId);
     if (donorUser && donorUser.email) {
+      const appDate = new Date(newAppointment.date);
       await rabbitMQ.sendToQueue(rabbitMQ.queues.EMAILS, {
         to: donorUser.email,
-        subject: "Appointment Confirmed - MedBridge",
-        html: `
-          <div style="font-family: Arial, sans-serif; padding: 20px;">
-            <h2 style="color: #b7131a;">Appointment Confirmation</h2>
-            <p>Hello ${donorUser.firstName},</p>
-            <p>An appointment has been successfully scheduled for you by <strong>${req.hospital.name}</strong> on <strong>${new Date(newAppointment.date).toLocaleString()}</strong>.</p>
-            <p>Thank you for your commitment to saving lives!</p>
-            <p>Best regards,<br/>The MedBridge Team</p>
-          </div>
-        `,
+        subject: "Your Appointment is Confirmed! 🩸 - MedBridge",
+        template: "appointmentConfirmation",
+        templateData: {
+          name: donorUser.firstName,
+          hospitalName: req.hospital.name,
+          appointmentDate: appDate.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }),
+          appointmentTime: appDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }),
+          hospitalAddress: req.hospital.address,
+          frontendUrl: process.env.FRONTEND_URL || "https://medbridgee.vercel.app"
+        }
       });
     }
 
@@ -1672,6 +1673,45 @@ exports.assignDonorToReceiveRequest = async (req, res) => {
         type: "HOSPITAL_UPDATE",
         data: { appointmentId: donorAppointment._id }
     }); 
+
+    // 4. Send Confirmation Emails
+    const appDate = new Date(appointmentDate);
+    const dateStr = appDate.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+    const timeStr = appDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+
+    // Donor Email
+    if (donor.email) {
+      await rabbitMQ.sendToQueue(rabbitMQ.queues.EMAILS, {
+        to: donor.email,
+        subject: "Donor Match Confirmed! 🩸 - MedBridge",
+        template: "appointmentConfirmation",
+        templateData: {
+          name: donor.firstName,
+          hospitalName: req.hospital.name,
+          appointmentDate: dateStr,
+          appointmentTime: timeStr,
+          hospitalAddress: req.hospital.address,
+          frontendUrl: process.env.FRONTEND_URL || "https://medbridgee.vercel.app"
+        }
+      });
+    }
+
+    // Patient Email
+    if (request.userId && request.userId.email) {
+      await rabbitMQ.sendToQueue(rabbitMQ.queues.EMAILS, {
+        to: request.userId.email,
+        subject: "Donor Found & Appointment Scheduled! 🎉 - MedBridge",
+        template: "appointmentConfirmation",
+        templateData: {
+          name: request.userId.firstName,
+          hospitalName: req.hospital.name,
+          appointmentDate: dateStr,
+          appointmentTime: timeStr,
+          hospitalAddress: req.hospital.address,
+          frontendUrl: process.env.FRONTEND_URL || "https://medbridgee.vercel.app"
+        }
+      });
+    }
 
     res.status(201).json({
       message: "Donor assigned and appointments scheduled successfully",
