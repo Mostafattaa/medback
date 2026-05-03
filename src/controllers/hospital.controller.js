@@ -1122,8 +1122,21 @@ exports.getHospitalAppointments = async (req, res) => {
       scheduledBy: req.hospital._id,
     })
       .populate("userId", "firstName lastName email phone bloodType dateOfBirth")
-      .sort({ date: -1 });
-    res.json(appointments);
+      .sort({ date: -1 })
+      .lean();
+
+    const decrypted = appointments.map((apt) => {
+      if (apt.userId && apt.userId.phone) {
+        try {
+          apt.userId.phone = decryptPhone(apt.userId.phone);
+        } catch (e) {
+          // Keep encrypted if decryption fails
+        }
+      }
+      return apt;
+    });
+
+    res.json(decrypted);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -1149,7 +1162,8 @@ exports.getDonationHistory = async (req, res) => {
 
     const appointments = await Appointment.find(appointmentFilter)
       .populate("userId", "firstName lastName email phone")
-      .sort({ date: -1 });
+      .sort({ date: -1 })
+      .lean();
 
     // Optionally filter by blood type via medical records
     let result = appointments;
@@ -1167,7 +1181,16 @@ exports.getDonationHistory = async (req, res) => {
       });
     }
 
-    res.json({ count: result.length, history: result });
+    const decryptedHistory = result.map((apt) => {
+      if (apt.userId && apt.userId.phone) {
+        try {
+          apt.userId.phone = decryptPhone(apt.userId.phone);
+        } catch (e) {}
+      }
+      return apt;
+    });
+
+    res.json({ count: decryptedHistory.length, history: decryptedHistory });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
