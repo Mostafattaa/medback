@@ -33,6 +33,7 @@ const {
   scheduleAppointment,
   completeAppointment,
   rescheduleAppointment,
+  cancelAppointment,
   getHospitalAppointments,
 
   // Donation history
@@ -116,6 +117,7 @@ router.post(
 );
 router.patch("/appointments/:id/complete", completeAppointment);
 router.patch("/appointments/:id/reschedule", rescheduleAppointment);
+router.patch("/appointments/:id/cancel", cancelAppointment);
 
 // Donation history
 router.get("/donations/history", getDonationHistory);

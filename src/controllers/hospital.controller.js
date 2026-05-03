@@ -1079,6 +1079,37 @@ exports.rescheduleAppointment = async (req, res) => {
   }
 };
 
+// @desc    Cancel appointment
+// @route   PATCH /api/hospitals/appointments/:id/cancel
+exports.cancelAppointment = async (req, res) => {
+  try {
+    const appointment = await Appointment.findOne({
+      _id: req.params.id,
+      scheduledBy: req.hospital._id,
+    });
+
+    if (!appointment)
+      return res.status(404).json({ message: "Appointment not found" });
+
+    if (appointment.status === "Cancelled") {
+      return res.status(400).json({ message: "Already cancelled" });
+    }
+
+    appointment.status = "Cancelled";
+    await appointment.save();
+
+    await Notification.create({
+      userId: appointment.userId,
+      objective: `Your appointment on ${new Date(appointment.date).toDateString()} has been cancelled by ${req.hospital.name}.`,
+      appointmentId: appointment._id,
+    });
+
+    res.json(appointment);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+};
+
 // ─────────────────────────────────────────────────────────────────────────────
 // DONATION HISTORY
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1090,7 +1121,7 @@ exports.getHospitalAppointments = async (req, res) => {
     const appointments = await Appointment.find({
       scheduledBy: req.hospital._id,
     })
-      .populate("userId", "firstName lastName email phone")
+      .populate("userId", "firstName lastName email phone bloodType dateOfBirth")
       .sort({ date: -1 });
     res.json(appointments);
   } catch (error) {
