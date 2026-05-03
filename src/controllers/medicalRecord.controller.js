@@ -1,6 +1,7 @@
 const MedicalRecord = require("../models/medical-record.model");
 const { decryptPhone } = require("../utils/encryption");
 const rabbitMQ = require("../utils/rabbitMQ");
+const NotificationService = require("../services/notification.service");
 /**
  * (Auto-calculation happens in the model)
  */
@@ -35,12 +36,12 @@ exports.updateMyRecord = async (req, res) => {
             type: "ELIGIBILITY_CRITICAL"
         });
 
-        await rabbitMQ.sendToQueue(rabbitMQ.queues.EMAILS, {
-            to: req.user.email,
-            subject: "Important Medical Eligibility Update",
-            template: "medical_deferral",
-            reason: record.permanentDeferralReason
-        });
+        await NotificationService.sendEmail(
+            req.user.email,
+            "Important Medical Eligibility Update",
+            "medical_deferral",
+            { reason: record.permanentDeferralReason }
+        );
     }
 
     

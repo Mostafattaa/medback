@@ -19,6 +19,7 @@ const {
   isBloodCompatible,
 } = require("../utils/compatibility");
 const { cloudinary } = require("../middleware/upload.middleware");
+const NotificationService = require("../services/notification.service");
 const TokenBlocklist = require("../models/token-blocklist.model");
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -43,13 +44,13 @@ exports.registerUser = async (req, res) => {
             await redis.set(`otp:${email}`, otpCode, "EX", 600);
 
             // تعديل الإرسال هنا
-            await rabbitMQ.sendToQueue(rabbitMQ.queues.EMAILS, {
-                to: userExists.email,
-                subject: "Welcome to MedBridge - Verify Your Account 🩺",
-                template: "otpEmail",
-                templateData: { name: userExists.firstName, otp: otpCode }, // السطر ده هو اللي بيبعت الرقم
-                body: `Hello ${userExists.firstName}, your verification code is: ${otpCode}`
-            });
+            // Direct email sending instead of RabbitMQ
+            await NotificationService.sendEmail(
+                userExists.email,
+                "Welcome to MedBridge - Verify Your Account 🩺",
+                "otpEmail",
+                { name: userExists.firstName, otp: otpCode }
+            );
 
             return res.status(200).json({
                 status: "success",
@@ -76,13 +77,13 @@ exports.registerUser = async (req, res) => {
             await redis.set(`otp:${email}`, otpCode, "EX", 600);
 
             // تعديل الإرسال هنا للمستخدم الجديد
-            await rabbitMQ.sendToQueue(rabbitMQ.queues.EMAILS, {
-                to: user.email,
-                subject: "Welcome to MedBridge - Verify Your Account 🩺",
-                template: "otpEmail",
-                templateData: { name: user.firstName, otp: otpCode }, // السطر ده اللي بيملى التمبلت صح
-                body: `Hello ${user.firstName}, welcome! Your code is: ${otpCode}`
-            });
+            // Direct email sending
+            await NotificationService.sendEmail(
+                user.email,
+                "Welcome to MedBridge - Verify Your Account 🩺",
+                "otpEmail",
+                { name: user.firstName, otp: otpCode }
+            );
 
             return res.status(201).json({
                 status: "success",
@@ -137,13 +138,12 @@ exports.resendOtp = async (req, res) => {
     const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
     await redis.set(`otp:${email}`, otpCode, "EX", 600);
 
-    await rabbitMQ.sendToQueue(rabbitMQ.queues.EMAILS, {
-      to: user.email,
-      subject: "MedBridge - Your New Verification Code 🩺",
-      template: "otpEmail",
-      templateData: { name: user.firstName, otp: otpCode },
-      body: `Your verification code is: ${otpCode}`,
-    });
+    await NotificationService.sendEmail(
+      user.email,
+      "MedBridge - Your New Verification Code 🩺",
+      "otpEmail",
+      { name: user.firstName, otp: otpCode }
+    );
 
     res.json({ message: "A new verification code has been sent to your email." });
   } catch (error) {
@@ -388,13 +388,13 @@ exports.forgotPassword = async (req, res) => {
 
     await redis.set(`resetOtp:${email}`, hashedOtp, "EX", 600);
 
-    await rabbitMQ.sendToQueue(rabbitMQ.queues.EMAILS, {
-      to: user.email,
-      subject: "Your Password Reset Code",
-      template: "otpEmail",
-      templateData: { name: user.firstName, otp: otpCode },
-      body: `Your password reset code is: ${otpCode}`,
-    });
+    // Send directly instead of queuing
+    await NotificationService.sendEmail(
+      user.email,
+      "Your Password Reset Code",
+      "otpEmail",
+      { name: user.firstName, otp: otpCode }
+    );
 
     res.status(200).json({ 
       status: "success", 
@@ -843,11 +843,11 @@ exports.bookAppointment = async (req, res) => {
       }
     }
 
-    await rabbitMQ.sendToQueue(rabbitMQ.queues.EMAILS, {
-      to: req.user.email,
-      subject: "Your Appointment is Confirmed! 🩸 - MedBridge",
-      template: "appointmentConfirmation",
-      templateData: {
+    await NotificationService.sendEmail(
+      req.user.email,
+      "Your Appointment is Confirmed! 🩸 - MedBridge",
+      "appointmentConfirmation",
+      {
         name: req.user.firstName,
         hospitalName: hospitalName,
         appointmentDate: appDate.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }),
@@ -855,7 +855,7 @@ exports.bookAppointment = async (req, res) => {
         hospitalAddress: hospitalAddress,
         frontendUrl: process.env.FRONTEND_URL || "https://medbridgee.vercel.app"
       }
-    });
+    );
 
     res.status(201).json(newAppointment);
   } catch (error) {

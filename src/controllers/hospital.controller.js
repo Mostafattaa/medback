@@ -897,11 +897,11 @@ exports.scheduleAppointment = async (req, res) => {
     const donorUser = await User.findById(userId);
     if (donorUser && donorUser.email) {
       const appDate = new Date(newAppointment.date);
-      await rabbitMQ.sendToQueue(rabbitMQ.queues.EMAILS, {
-        to: donorUser.email,
-        subject: "Your Appointment is Confirmed! 🩸 - MedBridge",
-        template: "appointmentConfirmation",
-        templateData: {
+      await NotificationService.sendEmail(
+        donorUser.email,
+        "Your Appointment is Confirmed! 🩸 - MedBridge",
+        "appointmentConfirmation",
+        {
           name: donorUser.firstName,
           hospitalName: req.hospital.name,
           appointmentDate: appDate.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }),
@@ -909,7 +909,7 @@ exports.scheduleAppointment = async (req, res) => {
           hospitalAddress: req.hospital.address,
           frontendUrl: process.env.FRONTEND_URL || "https://medbridgee.vercel.app"
         }
-      });
+      );
     }
 
     // Notify the Hospital staff
@@ -1681,11 +1681,11 @@ exports.assignDonorToReceiveRequest = async (req, res) => {
 
     // Donor Email
     if (donor.email) {
-      await rabbitMQ.sendToQueue(rabbitMQ.queues.EMAILS, {
-        to: donor.email,
-        subject: "Donor Match Confirmed! 🩸 - MedBridge",
-        template: "appointmentConfirmation",
-        templateData: {
+      await NotificationService.sendEmail(
+        donor.email,
+        "Donor Match Confirmed! 🩸 - MedBridge",
+        "appointmentConfirmation",
+        {
           name: donor.firstName,
           hospitalName: req.hospital.name,
           appointmentDate: dateStr,
@@ -1693,16 +1693,16 @@ exports.assignDonorToReceiveRequest = async (req, res) => {
           hospitalAddress: req.hospital.address,
           frontendUrl: process.env.FRONTEND_URL || "https://medbridgee.vercel.app"
         }
-      });
+      );
     }
 
     // Patient Email
     if (request.userId && request.userId.email) {
-      await rabbitMQ.sendToQueue(rabbitMQ.queues.EMAILS, {
-        to: request.userId.email,
-        subject: "Donor Found & Appointment Scheduled! 🎉 - MedBridge",
-        template: "appointmentConfirmation",
-        templateData: {
+      await NotificationService.sendEmail(
+        request.userId.email,
+        "Donor Found & Appointment Scheduled! 🎉 - MedBridge",
+        "appointmentConfirmation",
+        {
           name: request.userId.firstName,
           hospitalName: req.hospital.name,
           appointmentDate: dateStr,
@@ -1710,7 +1710,7 @@ exports.assignDonorToReceiveRequest = async (req, res) => {
           hospitalAddress: req.hospital.address,
           frontendUrl: process.env.FRONTEND_URL || "https://medbridgee.vercel.app"
         }
-      });
+      );
     }
 
     res.status(201).json({

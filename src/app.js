@@ -2,7 +2,6 @@ require("./instrument.js");
 require("dotenv").config();
 const express = require("express");
 const rabbitMQ = require('./utils/rabbitMQ');
-const startEmailConsumer = require('./consumers/email.consumer');
 const startNotificationConsumer = require('./consumers/notifications.consumer');
 const startEmergencyConsumer = require('./consumers/emergency.consumer');
 const startEligibilityConsumer = require('./consumers/eligibility.consumer');
@@ -256,8 +255,7 @@ async function startServer() {
     if (process.env.VERCEL !== "1") {
       try {
         await rabbitMQ.connect(); 
-        await startEmailConsumer(); 
-        startNotificationConsumer();
+        startNotificationConsumer(); // Restored
         await startEmergencyConsumer();
         await startInventoryConsumer();
         await startAppointmentConsumer();

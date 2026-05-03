@@ -1,6 +1,7 @@
 const rabbitMQ = require('../utils/rabbitMQ');
 const Appointment = require('../models/appointment.model');
 const logger = require('../utils/logger');
+const NotificationService = require('../services/notification.service');
 
 /**
  * Professional Appointment Consumer
@@ -77,13 +78,13 @@ async function handleCompletion(appointment, metadata) {
         }
     });
 
-    // 4. Trigger Email Worker: Send Thank You certificate
-    await rabbitMQ.sendToQueue(rabbitMQ.queues.EMAILS, {
-        to: appointment.userId.email,
-        subject: "Thank you for your donation! 🩸",
-        template: "donation_success",
-        userName: appointment.userId.name
-    });
+    // 4. Send Thank You certificate directly
+    await NotificationService.sendEmail(
+        appointment.userId.email,
+        "Thank you for your donation! 🩸",
+        "donation_success",
+        { userName: appointment.userId.name }
+    );
 
     logger.info(`✅ [Worker] Appointment ${appointment._id} completed and all downstream tasks queued.`);
 }
