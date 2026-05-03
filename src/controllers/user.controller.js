@@ -796,16 +796,33 @@ exports.getDonationHistory = async (req, res) => {
       .select("bloodType receivedDate blockchainTxHash blockIndex status hospitalId createdAt")
       .lean();
 
-    // 3. Merge and format
+    // 3. Get completed receiving history (as recipient)
+    const receivingHistory = await ReceiveRequest.find({
+      userId,
+      status: "Completed"
+    })
+      .populate("hospitalId", "name address")
+      .select("bloodType receivedDate blockchainTxHash blockIndex status hospitalId createdAt")
+      .lean();
+
+    // 4. Merge and format
     const history = [
-      ...appointments.map(a => ({ ...a, type: 'Appointment' })),
+      ...appointments.map(a => ({ ...a, type: 'Donation' })),
       ...boardMatches.map(b => ({ 
         ...b, 
-        type: 'Board Contribution',
+        type: 'Donation', // Even though it's board, it's a donation from user's perspective
         date: b.receivedDate || b.createdAt,
-        donationType: 'blood', // board matches are currently blood only
-        volume: 450, // standard blood volume
+        donationType: 'blood',
+        volume: 450,
         scheduledBy: b.hospitalId
+      })),
+      ...receivingHistory.map(r => ({
+        ...r,
+        type: 'Receiving',
+        date: r.receivedDate || r.createdAt,
+        donationType: 'blood',
+        volume: 450,
+        scheduledBy: r.hospitalId
       }))
     ].sort((a, b) => new Date(b.date) - new Date(a.date));
 
