@@ -338,6 +338,14 @@ exports.updateProfile = async (req, res) => {
       if (req.body[field] !== undefined) {
         if (field === "phone") {
           updates[field] = encryptPhone(req.body[field]);
+        } else if (field === "isAvailable" && req.body[field] === true) {
+          // Safety Check: Don't allow turning on availability if ineligible
+          const record = await MedicalRecord.findOne({ userId: req.user._id });
+          if (record && !record.bloodEligible) {
+            updates[field] = false; // Force stay false
+          } else {
+            updates[field] = true;
+          }
         } else {
           updates[field] = req.body[field];
         }
@@ -525,6 +533,18 @@ exports.getDashboardStats = async (req, res) => {
 // @route   POST /api/user/make-request
 exports.makeRequest = async (req, res) => {
   try {
+    // 1. Check Eligibility before allowing a request
+    const record = await MedicalRecord.findOne({ userId: req.user._id });
+    if (!record) {
+      return res.status(400).json({ message: "Please complete your medical record first." });
+    }
+
+    if (!record.bloodEligible) {
+      return res.status(400).json({ 
+        message: `You are currently ineligible to donate: ${record.bloodEligibilityReason}` 
+      });
+    }
+
     const newRequest = await DonationRequest.create({
       ...req.body,
       userId: req.user._id,
