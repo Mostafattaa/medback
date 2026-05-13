@@ -58,6 +58,12 @@ const {
   
   // Hospital receive request
   submitReceiveRequestForPatient,
+
+  // New Donation-to-Patient matching
+  getEligiblePatientsForDonation,
+
+  // Password
+  changePasswordHospital,
 } = require("../controllers/hospital.controller");
 
 
@@ -85,6 +91,7 @@ router.use(isHospital);
 
 // Auth
 router.post("/logout", logoutHospital);
+router.patch("/change-password", changePasswordHospital);
 
 // Profile
 router.get("/me", getHospitalProfile);
@@ -97,6 +104,7 @@ router.get("/dashboard-stats", getDashboardStats);
 router.get("/requests", getRequests);
 router.get("/requests/:type/:id", getRequestById);
 router.get("/requests/receive/:id/fulfillment-options", getFulfillmentOptions);
+router.get("/donation/:id/eligible-patients", getEligiblePatientsForDonation);
 
 // Requests — review (approve / deny)
 router.patch("/review-request/:type/:id", reviewRequest);

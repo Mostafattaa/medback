@@ -68,6 +68,9 @@ const {
   getBloodBoard,
   acceptBloodBoardRequest,
   getRequestById,
+
+  // Password
+  changePassword,
 } = require("../controllers/user.controller");
 const { protect, isUser } = require("../middleware/auth.middleware");
 const {
@@ -101,6 +104,7 @@ router.use(protect);
 
 // Auth
 router.post("/logout", logout);
+router.patch("/change-password", changePassword);
 
 // Profile
 router.get("/me", getProfile);

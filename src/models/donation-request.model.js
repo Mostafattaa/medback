@@ -49,6 +49,12 @@ const donationRequestSchema = new mongoose.Schema(
 
     blockchainTxHash: { type: String },
     blockIndex: { type: Number },
+
+    // Linked Receive Request if matched to a specific patient
+    matchedReceiveRequest: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "ReceiveRequest"
+    },
   },
   { timestamps: true },
 );

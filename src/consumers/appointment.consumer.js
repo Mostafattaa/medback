@@ -60,13 +60,21 @@ async function handleCompletion(appointment, metadata) {
     // 1. Mark as completed in DB
     await appointment.markCompleted();
 
-    // 2. Trigger Inventory Worker: Add a bag
-    await rabbitMQ.sendToQueue(rabbitMQ.queues.INVENTORY, {
-        hospitalId: appointment.scheduledBy._id,
-        bloodType: metadata?.bloodType || appointment.donationType || "A+",
-        action: 'ADD',
-        quantity: 1
-    });
+    // 2. Trigger Inventory Worker: Add a bag (ONLY if blood type is known)
+    const MedicalRecord = require('../models/medical-record.model');
+    const record = await MedicalRecord.findOne({ userId: appointment.userId._id });
+    
+    if (record && record.bloodType !== "unknown") {
+        await rabbitMQ.sendToQueue(rabbitMQ.queues.INVENTORY, {
+            hospitalId: appointment.scheduledBy._id,
+            bloodType: record.bloodType,
+            action: 'ADD',
+            quantity: 1
+        });
+        logger.info(`📦 [Worker] Queued inventory ADD for known blood type: ${record.bloodType}`);
+    } else {
+        logger.info(`⚠️ [Worker] Skipping automatic inventory update for "unknown" blood type. Hospital must update manually.`);
+    }
 
     // 3. Trigger Eligibility Worker: Re-calculate next donation date
     await rabbitMQ.sendToQueue(rabbitMQ.queues.ELIGIBILITY, {

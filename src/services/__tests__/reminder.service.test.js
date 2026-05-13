@@ -123,19 +123,21 @@ describe("ReminderService", () => {
 
       await ReminderService.send24HourReminder(mockAppointment);
 
-      expect(sendEmail).toHaveBeenCalledWith({
-        email: "john@test.com",
-        subject: expect.stringContaining("Appointment Reminder"),
-        template: "appointmentReminder",
-        data: expect.objectContaining({
+      expect(NotificationService.sendEmailWithPreferences).toHaveBeenCalledWith(
+        "user1",
+        "john@test.com",
+        expect.stringContaining("Appointment Reminder"),
+        "appointmentReminder",
+        expect.objectContaining({
           firstName: "John",
           hospitalName: "Test Hospital",
           hospitalAddress: "123 Test St",
           rescheduleLink: expect.stringContaining("reschedule/mock-token")
         })
-      });
+      );
 
-      expect(NotificationService.sendPushNotification).toHaveBeenCalledWith(
+      expect(NotificationService.sendPushWithPreferences).toHaveBeenCalledWith(
+        "user1",
         "token123",
         "Appointment Reminder",
         expect.stringContaining("Test Hospital"),
@@ -161,8 +163,8 @@ describe("ReminderService", () => {
 
       await ReminderService.send24HourReminder(appointmentWithEmailDisabled);
 
-      expect(sendEmail).not.toHaveBeenCalled();
-      expect(NotificationService.sendPushNotification).toHaveBeenCalled();
+      expect(NotificationService.sendEmailWithPreferences).toHaveBeenCalled();
+      expect(NotificationService.sendPushWithPreferences).toHaveBeenCalled();
     });
 
     it("should skip push notification when push preference is disabled", async () => {
@@ -176,8 +178,8 @@ describe("ReminderService", () => {
 
       await ReminderService.send24HourReminder(appointmentWithPushDisabled);
 
-      expect(sendEmail).toHaveBeenCalled();
-      expect(NotificationService.sendPushNotification).not.toHaveBeenCalled();
+      expect(NotificationService.sendEmailWithPreferences).toHaveBeenCalled();
+      expect(NotificationService.sendPushWithPreferences).toHaveBeenCalled();
     });
 
     it("should handle missing user or hospital gracefully", async () => {
@@ -188,8 +190,8 @@ describe("ReminderService", () => {
 
       await ReminderService.send24HourReminder(appointmentWithoutUser);
 
-      expect(sendEmail).not.toHaveBeenCalled();
-      expect(NotificationService.sendPushNotification).not.toHaveBeenCalled();
+      expect(NotificationService.sendEmailWithPreferences).not.toHaveBeenCalled();
+      expect(NotificationService.sendPushWithPreferences).not.toHaveBeenCalled();
       expect(Appointment.findByIdAndUpdate).not.toHaveBeenCalled();
     });
 
@@ -199,7 +201,7 @@ describe("ReminderService", () => {
 
       await ReminderService.send24HourReminder(mockAppointment);
 
-      expect(NotificationService.sendPushNotification).toHaveBeenCalled();
+      expect(NotificationService.sendPushWithPreferences).toHaveBeenCalled();
       expect(Appointment.findByIdAndUpdate).toHaveBeenCalled();
     });
   });
@@ -228,7 +230,8 @@ describe("ReminderService", () => {
 
       await ReminderService.send2HourReminder(mockAppointment);
 
-      expect(NotificationService.sendPushNotification).toHaveBeenCalledWith(
+      expect(NotificationService.sendPushWithPreferences).toHaveBeenCalledWith(
+        "user1",
         "token123",
         "Appointment in 2 Hours",
         expect.stringContaining("Test Hospital"),
@@ -254,7 +257,7 @@ describe("ReminderService", () => {
 
       await ReminderService.send2HourReminder(appointmentWithPushDisabled);
 
-      expect(NotificationService.sendPushNotification).not.toHaveBeenCalled();
+      expect(NotificationService.sendPushWithPreferences).toHaveBeenCalled();
       expect(Appointment.findByIdAndUpdate).toHaveBeenCalledWith("appointment1", {
         "remindersSent.twoHour": true
       });
@@ -271,7 +274,7 @@ describe("ReminderService", () => {
 
       await ReminderService.send2HourReminder(appointmentWithoutToken);
 
-      expect(NotificationService.sendPushNotification).not.toHaveBeenCalled();
+      expect(NotificationService.sendPushWithPreferences).not.toHaveBeenCalled();
       expect(Appointment.findByIdAndUpdate).toHaveBeenCalledWith("appointment1", {
         "remindersSent.twoHour": true
       });

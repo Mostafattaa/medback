@@ -15,11 +15,15 @@ const {
   getAllAppointments,
   getDashboardStats,
 } = require("../controllers/admin.controller");
+const { changePassword } = require("../controllers/user.controller");
 const { protect, isAdmin } = require("../middleware/auth.middleware");
 
 // All admin routes require authentication + Admin role
 router.use(protect);
 router.use(isAdmin);
+
+// Profile & Account
+router.patch("/change-password", changePassword);
 
 // Users
 router.get("/users", getAllUsers);

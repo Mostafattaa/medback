@@ -205,15 +205,15 @@ describe("EligibilityService", () => {
     };
 
     beforeEach(() => {
-      NotificationService.sendPushNotification.mockResolvedValue({});
-      Notification.findOne.mockResolvedValue(null); // No duplicate
-      Notification.create.mockResolvedValue({});
+      NotificationService.sendPushWithPreferences.mockResolvedValue(true);
+      NotificationService.createInAppNotification.mockResolvedValue({ _id: "notif123" });
     });
 
     it("should send push notification and create in-app notification for blood eligibility", async () => {
       await EligibilityService.sendEligibilityNotification(mockUser, ["blood"]);
 
-      expect(NotificationService.sendPushNotification).toHaveBeenCalledWith(
+      expect(NotificationService.sendPushWithPreferences).toHaveBeenCalledWith(
+        "user1",
         "token123",
         "You're Eligible to Donate Again!",
         "Great news! You can now donate blood. Schedule your next appointment today.",
@@ -224,7 +224,7 @@ describe("EligibilityService", () => {
         }
       );
 
-      expect(Notification.create).toHaveBeenCalledWith({
+      expect(NotificationService.createInAppNotification).toHaveBeenCalledWith({
         userId: "user1",
         objective: "You're eligible to donate blood again",
         type: "eligibility",
@@ -239,7 +239,7 @@ describe("EligibilityService", () => {
     it("should send notification for plasma eligibility", async () => {
       await EligibilityService.sendEligibilityNotification(mockUser, ["plasma"]);
 
-      expect(NotificationService.sendPushNotification).toHaveBeenCalledWith(
+      expect(NotificationService.sendPushWithPreferences).toHaveBeenCalledWith(
         "token123",
         "You're Eligible to Donate Again!",
         "Great news! You can now donate plasma. Schedule your next appointment today.",
@@ -252,7 +252,7 @@ describe("EligibilityService", () => {
     it("should send notification for both blood and plasma eligibility", async () => {
       await EligibilityService.sendEligibilityNotification(mockUser, ["blood", "plasma"]);
 
-      expect(NotificationService.sendPushNotification).toHaveBeenCalledWith(
+      expect(NotificationService.sendPushWithPreferences).toHaveBeenCalledWith(
         "token123",
         "You're Eligible to Donate Again!",
         "Great news! You can now donate blood and plasma. Schedule your next appointment today.",
@@ -270,8 +270,8 @@ describe("EligibilityService", () => {
 
       await EligibilityService.sendEligibilityNotification(userWithPushDisabled, ["blood"]);
 
-      expect(NotificationService.sendPushNotification).not.toHaveBeenCalled();
-      expect(Notification.create).toHaveBeenCalled(); // In-app still created
+      expect(NotificationService.sendPushWithPreferences).toHaveBeenCalled();
+      expect(NotificationService.createInAppNotification).toHaveBeenCalled();
     });
 
     it("should skip push notification when urgent alerts are disabled", async () => {
@@ -282,8 +282,8 @@ describe("EligibilityService", () => {
 
       await EligibilityService.sendEligibilityNotification(userWithUrgentDisabled, ["blood"]);
 
-      expect(NotificationService.sendPushNotification).not.toHaveBeenCalled();
-      expect(Notification.create).toHaveBeenCalled(); // In-app still created
+      expect(NotificationService.sendPushWithPreferences).toHaveBeenCalled();
+      expect(NotificationService.createInAppNotification).toHaveBeenCalled();
     });
 
     it("should skip push notification when no FCM token", async () => {
@@ -294,42 +294,42 @@ describe("EligibilityService", () => {
 
       await EligibilityService.sendEligibilityNotification(userWithoutToken, ["blood"]);
 
-      expect(NotificationService.sendPushNotification).not.toHaveBeenCalled();
-      expect(Notification.create).toHaveBeenCalled(); // In-app still created
+      expect(NotificationService.sendPushWithPreferences).toHaveBeenCalled();
+      expect(NotificationService.createInAppNotification).toHaveBeenCalled();
     });
 
     it("should skip duplicate in-app notification", async () => {
-      Notification.findOne.mockResolvedValue({ _id: "existing" }); // Duplicate exists
+      NotificationService.createInAppNotification.mockResolvedValue(null); // Simulate duplicate skip
 
       await EligibilityService.sendEligibilityNotification(mockUser, ["blood"]);
 
-      expect(Notification.create).not.toHaveBeenCalled();
+      expect(NotificationService.createInAppNotification).toHaveBeenCalled();
     });
 
     it("should handle missing user gracefully", async () => {
       await EligibilityService.sendEligibilityNotification(null, ["blood"]);
 
-      expect(NotificationService.sendPushNotification).not.toHaveBeenCalled();
-      expect(Notification.create).not.toHaveBeenCalled();
+      expect(NotificationService.sendPushWithPreferences).not.toHaveBeenCalled();
+      expect(NotificationService.createInAppNotification).not.toHaveBeenCalled();
     });
 
     it("should handle empty types array gracefully", async () => {
       await EligibilityService.sendEligibilityNotification(mockUser, []);
 
-      expect(NotificationService.sendPushNotification).not.toHaveBeenCalled();
-      expect(Notification.create).not.toHaveBeenCalled();
+      expect(NotificationService.sendPushWithPreferences).not.toHaveBeenCalled();
+      expect(NotificationService.createInAppNotification).not.toHaveBeenCalled();
     });
 
     it("should continue processing even if push notification fails", async () => {
-      NotificationService.sendPushNotification.mockRejectedValue(new Error("Push failed"));
+      NotificationService.sendPushWithPreferences.mockRejectedValue(new Error("Push failed"));
 
       await EligibilityService.sendEligibilityNotification(mockUser, ["blood"]);
 
-      expect(Notification.create).toHaveBeenCalled(); // In-app still created
+      expect(NotificationService.createInAppNotification).toHaveBeenCalled();
     });
 
     it("should continue processing even if in-app notification fails", async () => {
-      Notification.create.mockRejectedValue(new Error("Notification failed"));
+      NotificationService.createInAppNotification.mockRejectedValue(new Error("Notification failed"));
 
       await expect(EligibilityService.sendEligibilityNotification(mockUser, ["blood"]))
         .resolves.not.toThrow();

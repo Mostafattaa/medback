@@ -144,6 +144,42 @@ exports.refreshHospitalToken = async (req, res) => {
 // PROFILE
 // ─────────────────────────────────────────────────────────────────────────────
 
+// @desc    Change own password (Hospital)
+// @route   PATCH /api/hospital/change-password
+// @access  Protected (Hospital)
+exports.changePasswordHospital = async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body;
+
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ message: "Current password and new password are required." });
+    }
+    if (newPassword.length < 8) {
+      return res.status(400).json({ message: "New password must be at least 8 characters." });
+    }
+
+    // Fetch hospital WITH password field for comparison
+    const hospital = await Hospital.findById(req.hospital._id).select("+password");
+    if (!hospital) return res.status(404).json({ message: "Hospital not found." });
+
+    const isMatch = await hospital.matchPassword(currentPassword);
+    if (!isMatch) {
+      return res.status(401).json({ message: "Current password is incorrect." });
+    }
+
+    if (currentPassword === newPassword) {
+      return res.status(400).json({ message: "New password must be different from the current password." });
+    }
+
+    hospital.password = newPassword; // pre-save hook will hash it
+    await hospital.save();
+
+    res.json({ message: "Password changed successfully." });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 // @desc    Get own hospital profile
 // @route   GET /api/hospitals/me
 exports.getHospitalProfile = async (req, res) => {
@@ -494,20 +530,129 @@ exports.reviewRequest = async (req, res) => {
       }
     }
 
-    // Standard approval for donation requests or rejection
+    // Handle donation request approval with fulfillment methods
+    if (type === "donation" && status === "Approved") {
+      if (fulfillmentMethod === "patient") {
+        const { receiveRequestId, appointmentDate } = req.body;
+        if (!receiveRequestId || !appointmentDate) {
+          return res.status(400).json({ message: "receiveRequestId and appointmentDate required for patient fulfillment" });
+        }
+
+        const receiveReq = await ReceiveRequest.findById(receiveRequestId);
+        if (!receiveReq) return res.status(404).json({ message: "Patient request not found" });
+
+        // 1. Update Donation Request
+        request.status = "Matched";
+        request.reviewedBy = req.hospital._id;
+        request.matchedReceiveRequest = receiveRequestId;
+
+        // 2. Update Receive Request
+        receiveReq.status = "Matched";
+        receiveReq.reviewedBy = req.hospital._id;
+        receiveReq.matchedDonationRequest = request._id;
+        receiveReq.donorId = request.userId;
+        await receiveReq.save();
+
+        // 3. Create Appointment for Donor
+        const donorAppointment = await Appointment.create({
+          userId: request.userId,
+          date: appointmentDate,
+          notes: `Matched donation for patient request #${receiveReq.receiveId}`,
+          status: "Scheduled",
+          scheduledBy: req.hospital._id,
+          donationType: "blood"
+        });
+
+        // 4. Create Appointment for Patient (if patient is a user)
+        if (receiveReq.userId) {
+          await Appointment.create({
+            userId: receiveReq.userId,
+            date: appointmentDate,
+            notes: `Transfusion from matched donor #${request.requestId}`,
+            status: "Scheduled",
+            scheduledBy: req.hospital._id,
+            donationType: "blood"
+          });
+        }
+
+        // 5. Notify both parties
+        await rabbitMQ.sendToQueue(rabbitMQ.queues.NOTIFICATIONS, {
+          userId: request.userId,
+          title: "You've been matched to a patient! 🩸",
+          message: `Your donation request has been matched to a patient. Appointment scheduled for ${new Date(appointmentDate).toDateString()} at ${req.hospital.name}.`,
+          type: "DONATION_MATCH",
+          data: { appointmentId: donorAppointment._id, requestId: request._id }
+        });
+
+        if (receiveReq.userId) {
+          await rabbitMQ.sendToQueue(rabbitMQ.queues.NOTIFICATIONS, {
+            userId: receiveReq.userId,
+            title: "A donor has been found for you! 🎉",
+            message: `A donor has been matched for your blood request. Appointment scheduled for ${new Date(appointmentDate).toDateString()} at ${req.hospital.name}.`,
+            type: "PATIENT_MATCH",
+            data: { requestId: receiveReq._id }
+          });
+        }
+
+        // Record on blockchain and save
+        const { txHash, blockIndex } = blockchainService.recordReview(request, req.hospital, "Matched", type);
+        request.blockchainTxHash = txHash;
+        request.blockIndex = blockIndex;
+        await request.save();
+
+        return res.json({ message: "Donation matched to patient successfully", donation: request, receive: receiveReq });
+
+      } else if (fulfillmentMethod === "inventory") {
+        // Automatically create an appointment for general donation
+        const newAppointment = await Appointment.create({
+          userId: request.userId,
+          date: request.date,
+          donationType: request.donationType || "blood",
+          scheduledBy: req.hospital._id,
+          status: "Scheduled"
+        });
+
+        request.status = "Approved";
+        request.reviewedBy = req.hospital._id;
+
+        // Notify the user & send email
+        await rabbitMQ.sendToQueue(rabbitMQ.queues.NOTIFICATIONS, {
+          userId: request.userId,
+          title: "Donation Approved & Scheduled! 📅",
+          message: `Your donation request has been approved. An appointment has been scheduled for you on ${new Date(request.date).toDateString()} at ${req.hospital.name}.`,
+          appointmentId: newAppointment._id,
+          type: "APPOINTMENT_SCHEDULED"
+        });
+        
+        const donorUser = await User.findById(request.userId);
+        if (donorUser && donorUser.email) {
+          await NotificationService.sendEmail(
+            donorUser.email,
+            "Your Donation Appointment is Scheduled! 🩸",
+            "appointmentConfirmation",
+            {
+              name: donorUser.firstName,
+              hospitalName: req.hospital.name,
+              appointmentDate: new Date(request.date).toLocaleDateString(),
+              appointmentTime: new Date(request.date).toLocaleTimeString(),
+              hospitalAddress: req.hospital.address,
+              frontendUrl: process.env.FRONTEND_URL || "https://medbridgee.vercel.app"
+            }
+          );
+        }
+
+        const { txHash, blockIndex } = blockchainService.recordReview(request, req.hospital, "Approved", type);
+        request.blockchainTxHash = txHash;
+        request.blockIndex = blockIndex;
+        await request.save();
+
+        return res.json({ message: "Donation approved for inventory", request });
+      }
+    }
+
+    // Standard approval/rejection (fallback)
     request.status = status;
     request.reviewedBy = req.hospital._id;
-
-    // Record on blockchain
-    const { txHash, blockIndex } = blockchainService.recordReview(
-      request,
-      req.hospital,
-      status,
-      type,
-    );
-    request.blockchainTxHash = txHash;
-    request.blockIndex = blockIndex;
-    await request.save();
 
     // Notify the requesting user
     const targetUserId = request.userId;
@@ -1781,5 +1926,33 @@ exports.assignDonorToReceiveRequest = async (req, res) => {
     });
   } catch (error) {
     res.status(400).json({ message: error.message });
+  }
+};
+// @desc    Find eligible receive requests for a donation request (matching patient)
+// @route   GET /api/hospitals/donation/:id/eligible-patients
+exports.getEligiblePatientsForDonation = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const donation = await DonationRequest.findById(id);
+    if (!donation) return res.status(404).json({ message: "Donation request not found" });
+
+    // Spec check: Who can receive this donor's blood?
+    const { getBloodDonateTo } = require("../utils/compatibility");
+    const compatibleTypes = getBloodDonateTo(donation.bloodType);
+    
+    // Find receive requests that can receive this blood type
+    const requests = await ReceiveRequest.find({
+      status: "Pending",
+      bloodType: { $in: compatibleTypes }
+    }).populate("userId", "firstName lastName email phone");
+
+    res.json({ 
+      donationBloodType: donation.bloodType, 
+      compatibleTypes, 
+      count: requests.length, 
+      requests 
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
   }
 };
