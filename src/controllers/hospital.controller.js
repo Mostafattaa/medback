@@ -606,7 +606,7 @@ exports.reviewRequest = async (req, res) => {
         // Automatically create an appointment for general donation
         const newAppointment = await Appointment.create({
           userId: request.userId,
-          date: request.date,
+          date: req.body.appointmentDate || request.date,
           donationType: request.donationType || "blood",
           scheduledBy: req.hospital._id,
           status: "Scheduled"
