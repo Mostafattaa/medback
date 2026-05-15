@@ -1,0 +1,39 @@
+paths:
+  /:
+    get:
+      tags: [System]
+      summary: Root endpoint
+      responses:
+        '200':
+          description: API information
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  version: { type: string }
+                  baseUrl: { type: string }
+
+  /health:
+    get:
+      tags: [System]
+      summary: Health check
+      description: Returns the health status of the API and its dependencies.
+      responses:
+        '200':
+          description: Health status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string }
+                  timestamp: { type: string, format: date-time }
+                  uptime: { type: number }
+                  environment: { type: string }
+                  config:
+                    type: object
+                    properties:
+                      EMAIL_SERVICE: { type: boolean }
+                      DB_CONNECTED: { type: boolean }

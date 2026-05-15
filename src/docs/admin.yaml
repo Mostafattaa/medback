@@ -1,4 +1,26 @@
 paths:
+  /api/admin/change-password:
+    patch:
+      tags: [Admin]
+      summary: Change admin password
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: { type: string, format: password }
+                newPassword: { type: string, format: password }
+      responses:
+        '200':
+          description: Password changed successfully
+        '400':
+          description: Invalid current password or validation error
+
   /api/admin/users:
     get:
       tags: [Admin]
@@ -164,6 +186,63 @@ paths:
         '200':
           description: List of all appointments
 
+  /api/admin/hospitals/{id}/reject:
+    patch:
+      tags: [Admin]
+      summary: Reject a hospital registration
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Hospital rejected
+        '404':
+          description: Hospital not found
+
+
+  /api/admin/job-logs:
+    get:
+      tags: [System Admin]
+      summary: Get platform job logs (internal)
+      parameters:
+        - in: header
+          name: x-cron-secret
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: List of job logs
+
+  /api/cron/reset-plasma-counter:
+    post:
+      tags: [System Admin]
+      summary: Reset plasma donation counters (annual job)
+      parameters:
+        - in: header
+          name: x-cron-secret
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Counters reset
+
+  /api/cron/eligibility-unlock:
+    post:
+      tags: [System Admin]
+      summary: Trigger eligibility unlock processing
+      parameters:
+        - in: header
+          name: x-cron-secret
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Processing completed
+
   /api/admin/stats:
     get:
       tags: [Admin]
@@ -173,3 +252,12 @@ paths:
       responses:
         '200':
           description: Platform-wide stats (users, hospitals, requests, alerts)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users: { type: number }
+                  hospitals: { type: number }
+                  requests: { type: number }
+                  alerts: { type: number }

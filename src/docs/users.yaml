@@ -145,6 +145,26 @@ paths:
         '404':
           description: User not found
 
+  /api/user/change-password:
+    patch:
+      tags: [Auth (User)]
+      summary: Change user password
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: { type: string, format: password }
+                newPassword: { type: string, format: password }
+      responses:
+        '200':
+          description: Password updated successfully
+
   /api/user/reset-password:
     post:
       tags: [Auth (User)]
@@ -589,6 +609,47 @@ paths:
           description: Report deleted
         '404':
           description: Report not found
+
+
+  /api/user/receive-request/{id}:
+    put:
+      tags: [Receive Requests]
+      summary: Update an existing receive request
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReceiveRequestBody'
+      responses:
+        '200':
+          description: Request updated successfully
+
+  /api/user/requests/{type}/{id}:
+    get:
+      tags: [Donation Requests]
+      summary: Get full detail of a specific donation or receive request
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: type
+          required: true
+          schema: { type: string, enum: [donation, receive] }
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Request details retrieved successfully
 
   /api/user/upload-avatar:
     post:

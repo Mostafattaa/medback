@@ -70,6 +70,26 @@ paths:
               schema:
                 $ref: "#/components/schemas/MessageResponse"
 
+  /api/hospital/change-password:
+    patch:
+      tags: [Auth (Hospital)]
+      summary: Change hospital password
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: { type: string, format: password }
+                newPassword: { type: string, format: password }
+      responses:
+        '200':
+          description: Password changed successfully
+
   /api/hospital/refresh-token:
     post:
       tags: [Auth (Hospital)]
@@ -301,6 +321,16 @@ paths:
         "404":
           description: User not found
 
+  /api/hospital/appointments:
+    get:
+      tags: [Appointments (Hospital)]
+      summary: Get all hospital appointments
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of appointments
+
   /api/hospital/schedule:
     post:
       tags: [Appointments (Hospital)]
@@ -371,6 +401,23 @@ paths:
       responses:
         "200":
           description: Appointment rescheduled
+        "404":
+          description: Appointment not found
+
+  /api/hospital/appointments/{id}/cancel:
+    patch:
+      tags: [Appointments (Hospital)]
+      summary: Cancel an appointment
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Appointment cancelled
         "404":
           description: Appointment not found
 
@@ -500,3 +547,152 @@ paths:
           description: Notification marked as read
         "404":
           description: Notification not found
+
+  /api/hospital/requests/receive/{id}/fulfillment-options:
+    get:
+      tags: [Hospital Requests]
+      summary: Get fulfillment options for a receive request
+      description: Lists available donors and inventory stock that can fulfill the request.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: List of options
+
+  /api/hospital/donation/{id}/eligible-patients:
+    get:
+      tags: [Donor Matching]
+      summary: Get eligible patients for a specific donation
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: List of eligible patients
+
+  /api/hospital/donor/{donorId}/eligible-requests:
+    get:
+      tags: [Donor Matching]
+      summary: Get eligible receive requests for a specific donor
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: donorId
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: List of requests
+
+  /api/hospital/assign-donor-to-request:
+    post:
+      tags: [Donor Matching]
+      summary: Assign a donor to a receive request and schedule appointments
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [donorId, requestId, appointmentDate]
+              properties:
+                donorId: { type: string }
+                requestId: { type: string }
+                appointmentDate: { type: string, format: date-time }
+                notes: { type: string }
+      responses:
+        '201':
+          description: Donor assigned and appointments created
+
+  /api/hospital/receive-request:
+    post:
+      tags: [Hospital Requests]
+      summary: Submit a receive request on behalf of a patient
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReceiveRequestBody"
+      responses:
+        '201':
+          description: Request submitted
+
+  /api/hospital/inventory/{id}/alert:
+    post:
+      tags: [Blood Inventory]
+      summary: Manually trigger an inventory shortage alert
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Alert triggered
+
+  /api/hospital/notifications/read-all:
+    patch:
+      tags: [Notifications (Hospital)]
+      summary: Mark all hospital notifications as read
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: All notifications marked as read
+
+  /api/hospital/medical-record/{userId}:
+    get:
+      tags: [Medical Record]
+      summary: View a donor's medical record
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: userId
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Medical record data
+
+  /api/hospital/medical-record/{userId}/deferral:
+    patch:
+      tags: [Medical Record]
+      summary: Update a donor's deferral status
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: userId
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [bloodEligible]
+              properties:
+                bloodEligible: { type: boolean }
+                nextBloodEligibleDate: { type: string, format: date }
+      responses:
+        '200':
+          description: Deferral status updated
