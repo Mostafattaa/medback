@@ -1326,10 +1326,9 @@ exports.cancelAppointment = async (req, res) => {
     if (!appointment)
       return res.status(404).json({ message: "Appointment not found" });
 
-    if (appointment.status === "Cancelled") {
-      return res.status(400).json({ message: "Already cancelled" });
+    if (!appointment.donationType) {
+      appointment.donationType = "blood"; // Default for legacy data
     }
-
     appointment.status = "Cancelled";
     await appointment.save();
 
