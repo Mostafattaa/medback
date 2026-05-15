@@ -1,14 +1,8 @@
 const crypto = require("crypto");
-const fs = require("fs");
-const path = require("path");
-
-// For Vercel/serverless: use /tmp directory (ephemeral)
-const CHAIN_FILE = process.env.VERCEL 
-  ? path.join('/tmp', 'chain.json')
-  : path.join(__dirname, "chain.json");
+const BlockModel = require("../models/block.model");
 
 // ---------------------------------------------------------------------------
-// Block
+// Block Class (Helper)
 // ---------------------------------------------------------------------------
 class Block {
   constructor(index, timestamp, data, previousHash = "") {
@@ -33,9 +27,6 @@ class Block {
       .digest("hex");
   }
 
-  /**
-   * Simple proof-of-work: hash must start with `difficulty` zeroes.
-   */
   mineBlock(difficulty = 2) {
     while (this.hash.substring(0, difficulty) !== "0".repeat(difficulty)) {
       this.nonce++;
@@ -45,53 +36,41 @@ class Block {
 }
 
 // ---------------------------------------------------------------------------
-// Blockchain
+// Blockchain Class
 // ---------------------------------------------------------------------------
 class Blockchain {
   constructor(difficulty = 2) {
     this.difficulty = difficulty;
     this.chain = [];
-    this._load();
+    this.isInitialized = false;
   }
 
-  // ---- Genesis / persistence ----
+  /**
+   * Initializes the blockchain by loading from the database or creating a genesis block.
+   */
+  async initialize() {
+    if (this.isInitialized) return;
 
-  _createGenesisBlock() {
-    const genesis = new Block(
-      0,
-      new Date().toISOString(),
-      "Genesis Block",
-      "0",
-    );
-    genesis.mineBlock(this.difficulty);
-    return genesis;
-  }
-
-  _load() {
-    if (fs.existsSync(CHAIN_FILE)) {
-      try {
-        const raw = fs.readFileSync(CHAIN_FILE, "utf8");
-        const parsed = JSON.parse(raw);
-        // Re-hydrate as plain objects (no need for Block instances for stored chain)
-        this.chain = parsed;
-        return;
-      } catch (_) {
-        // corrupted file — start fresh
-      }
-    }
-    this.chain = [this._createGenesisBlock()];
-    this._persist();
-  }
-
-  _persist() {
     try {
-      fs.writeFileSync(CHAIN_FILE, JSON.stringify(this.chain, null, 2), "utf8");
+      const blocks = await BlockModel.find().sort({ index: 1 }).lean();
+      
+      if (blocks.length > 0) {
+        this.chain = blocks;
+      } else {
+        // Create Genesis Block if DB is empty
+        const genesis = new Block(0, new Date().toISOString(), "Genesis Block", "0");
+        genesis.mineBlock(this.difficulty);
+        
+        const genesisDoc = await BlockModel.create(genesis);
+        this.chain = [genesisDoc.toObject()];
+      }
+      
+      this.isInitialized = true;
+      console.log(`[Blockchain] Initialized with ${this.chain.length} blocks.`);
     } catch (err) {
-      console.error("[Blockchain] Failed to persist chain:", err.message);
+      console.error("[Blockchain] Initialization failed:", err.message);
     }
   }
-
-  // ---- Public API ----
 
   getLatestBlock() {
     return this.chain[this.chain.length - 1];
@@ -99,9 +78,11 @@ class Blockchain {
 
   /**
    * Add a new block with the given data payload.
-   * @returns {object} The newly added block
+   * Persists to MongoDB.
    */
-  addBlock(data) {
+  async addBlock(data) {
+    if (!this.isInitialized) await this.initialize();
+
     const latest = this.getLatestBlock();
     const newBlock = new Block(
       this.chain.length,
@@ -110,20 +91,20 @@ class Blockchain {
       latest.hash,
     );
     newBlock.mineBlock(this.difficulty);
-    this.chain.push(newBlock);
-    this._persist();
-    return newBlock;
+
+    // Persist to DB
+    const blockDoc = await BlockModel.create(newBlock);
+    const blockObj = blockDoc.toObject();
+    
+    this.chain.push(blockObj);
+    return blockObj;
   }
 
-  /**
-   * Returns true if the chain has not been tampered with.
-   */
   isChainValid() {
     for (let i = 1; i < this.chain.length; i++) {
       const current = this.chain[i];
       const previous = this.chain[i - 1];
 
-      // Re-compute hash to check integrity
       const recomputed = crypto
         .createHash("sha256")
         .update(
@@ -141,9 +122,6 @@ class Blockchain {
     return true;
   }
 
-  /**
-   * Finds and returns a block by its hash value.
-   */
   getBlockByHash(hash) {
     return this.chain.find((b) => b.hash === hash) || null;
   }
@@ -153,7 +131,7 @@ class Blockchain {
   }
 }
 
-// Singleton instance shared across the process
+// Singleton instance
 const blockchainInstance = new Blockchain(2);
 
 module.exports = { Blockchain, Block, blockchainInstance };

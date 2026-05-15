@@ -588,7 +588,7 @@ exports.makeRequest = async (req, res) => {
 
     // Record on blockchain
     const { txHash, blockIndex } =
-      blockchainService.recordDonationRequest(newRequest);
+      await blockchainService.recordDonationRequest(newRequest);
     newRequest.blockchainTxHash = txHash;
     newRequest.blockIndex = blockIndex;
     await newRequest.save();
@@ -683,7 +683,7 @@ exports.makeReceiveRequest = async (req, res) => {
     });
 
     // Record on blockchain
-    const { txHash, blockIndex } = blockchainService.recordReceiveRequest(newRequest);
+    const { txHash, blockIndex } = await blockchainService.recordReceiveRequest(newRequest);
     newRequest.blockchainTxHash = txHash;
     newRequest.blockIndex = blockIndex;
     await newRequest.save();

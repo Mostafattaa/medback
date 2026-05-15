@@ -17,6 +17,7 @@ const helmet = require("helmet");
 const AppError = require("./utils/app.error");
 const rateLimit = require("express-rate-limit");
 const swaggerSpec = require("./config/swagger");
+const { blockchainInstance } = require("./blockchain/blockchain");
 
 // API Base URL: https://medbackk.vercel.app
 // Local: http://localhost:5000
@@ -251,6 +252,8 @@ async function startServer() {
     await connectDB();
     isConnected = true;
     console.log("✔ Database connected");
+
+    await blockchainInstance.initialize();
 
     if (process.env.VERCEL !== "1") {
       try {

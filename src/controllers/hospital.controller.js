@@ -657,7 +657,7 @@ exports.reviewRequest = async (req, res) => {
         }
 
         // Record on blockchain and save
-        const { txHash, blockIndex } = blockchainService.recordReview(request, req.hospital, "Matched", type);
+        const { txHash, blockIndex } = await blockchainService.recordReview(request, req.hospital, "Matched", type);
         request.blockchainTxHash = txHash;
         request.blockIndex = blockIndex;
         await request.save();
@@ -709,7 +709,7 @@ exports.reviewRequest = async (req, res) => {
           );
         }
 
-        const { txHash, blockIndex } = blockchainService.recordReview(request, req.hospital, "Approved", type);
+        const { txHash, blockIndex } = await blockchainService.recordReview(request, req.hospital, "Approved", type);
         request.blockchainTxHash = txHash;
         request.blockIndex = blockIndex;
         await request.save();
@@ -766,7 +766,7 @@ async function approveWithInventory(request, hospital) {
   request.fulfillmentMethod = "inventory";
 
   // 4. Record on blockchain (Keep this as is)
-  const { txHash, blockIndex } = blockchainService.recordReview(
+  const { txHash, blockIndex } = await blockchainService.recordReview(
     request,
     hospital,
     "Approved",
@@ -803,7 +803,7 @@ async function approveWithAlert(request, hospital, radiusKm = 20) {
   request.fulfillmentMethod = "alert";
 
   // Record on blockchain
-  const { txHash, blockIndex } = blockchainService.recordReview(
+  const { txHash, blockIndex } = await blockchainService.recordReview(
     request,
     hospital,
     "Approved",
@@ -1785,7 +1785,7 @@ exports.submitReceiveRequestForPatient = async (req, res) => {
     });
 
     // Record on blockchain
-    const { txHash, blockIndex } = blockchainService.recordReceiveRequest(newRequest);
+    const { txHash, blockIndex } = await blockchainService.recordReceiveRequest(newRequest);
     newRequest.blockchainTxHash = txHash;
     newRequest.blockIndex = blockIndex;
     await newRequest.save();
