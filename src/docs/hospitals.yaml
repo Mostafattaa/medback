@@ -146,6 +146,7 @@ paths:
     get:
       tags: [Hospital Requests]
       summary: Get all incoming donation and receive requests
+      description: Returns a list of requests with enriched user metadata, including the requester's blood type and profile details.
       security:
         - bearerAuth: []
       parameters:

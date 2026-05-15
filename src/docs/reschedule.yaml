@@ -1,0 +1,73 @@
+paths:
+  /api/reschedule/{token}:
+    get:
+      tags: [Public Reschedule]
+      summary: Get appointment details for rescheduling
+      description: Retrieve appointment information using a secure 48-hour token sent via email.
+      parameters:
+        - in: path
+          name: token
+          required: true
+          schema:
+            type: string
+            description: Secure JWT token for rescheduling
+      responses:
+        "200":
+          description: Appointment details retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  appointment:
+                    type: object
+                    properties:
+                      _id: { type: string }
+                      date: { type: string, format: date-time }
+                      status: { type: string }
+                      donationType: { type: string }
+                  hospital:
+                    type: object
+                    properties:
+                      name: { type: string }
+                      address: { type: string }
+        "400":
+          description: Invalid or expired token
+        "404":
+          description: Appointment not found
+    
+    post:
+      tags: [Public Reschedule]
+      summary: Reschedule an appointment using a token
+      description: Update the date and time of an appointment. The time should be provided in the user's local context (e.g., Egypt Time).
+      parameters:
+        - in: path
+          name: token
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [date]
+              properties:
+                date:
+                  type: string
+                  format: date-time
+                  example: "2026-05-20T14:30:00Z"
+                  description: New appointment date and time.
+      responses:
+        "200":
+          description: Appointment rescheduled successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  appointment: { type: object }
+        "400":
+          description: Invalid date or expired token

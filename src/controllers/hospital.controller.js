@@ -16,6 +16,26 @@ const NotificationService = require("../services/notification.service");
 const InventoryService = require("../services/inventory.service");
 const { decryptPhone } = require("../utils/encryption");
 
+// Helper to format dates in Egypt Time for emails
+const formatEgyptDate = (date) => {
+  return new Date(date).toLocaleDateString("en-US", {
+    timeZone: "Africa/Cairo",
+    weekday: "long",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
+};
+
+const formatEgyptTime = (date) => {
+  return new Date(date).toLocaleTimeString("en-US", {
+    timeZone: "Africa/Cairo",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+};
+
 // ─────────────────────────────────────────────────────────────────────────────
 // AUTH
 // ─────────────────────────────────────────────────────────────────────────────
@@ -309,12 +329,12 @@ exports.getRequestById = async (req, res) => {
 
     if (type === "donation") {
       request = await DonationRequest.findById(id)
-        .populate("userId", "firstName lastName email phone age gender")
-        .populate("donorId", "firstName lastName email")
+        .populate("userId", "firstName lastName email phone age gender bloodType")
+        .populate("donorId", "firstName lastName email bloodType")
         .populate("reviewedBy", "name email");
     } else if (type === "receive") {
       request = await ReceiveRequest.findById(id)
-        .populate("userId", "firstName lastName email phone age gender")
+        .populate("userId", "firstName lastName email phone age gender bloodType")
         .populate("hospitalId", "name email address")
         .populate("reviewedBy", "name email");
     } else {
@@ -579,7 +599,7 @@ exports.reviewRequest = async (req, res) => {
         await rabbitMQ.sendToQueue(rabbitMQ.queues.NOTIFICATIONS, {
           userId: request.userId,
           title: "You've been matched to a patient! 🩸",
-          message: `Your donation request has been matched to a patient. Appointment scheduled for ${new Date(appointmentDate).toDateString()} at ${req.hospital.name}.`,
+          message: `Your donation request has been matched to a patient. Appointment scheduled for ${formatEgyptDate(appointmentDate)} at ${formatEgyptTime(appointmentDate)} at ${req.hospital.name}.`,
           type: "DONATION_MATCH",
           data: { appointmentId: donorAppointment._id, requestId: request._id }
         });
@@ -588,10 +608,52 @@ exports.reviewRequest = async (req, res) => {
           await rabbitMQ.sendToQueue(rabbitMQ.queues.NOTIFICATIONS, {
             userId: receiveReq.userId,
             title: "A donor has been found for you! 🎉",
-            message: `A donor has been matched for your blood request. Appointment scheduled for ${new Date(appointmentDate).toDateString()} at ${req.hospital.name}.`,
+            message: `A donor has been matched for your blood request. Appointment scheduled for ${formatEgyptDate(appointmentDate)} at ${formatEgyptTime(appointmentDate)} at ${req.hospital.name}.`,
             type: "PATIENT_MATCH",
             data: { requestId: receiveReq._id }
           });
+        }
+
+        // 5.5 Send Emails
+        const donorUser = await User.findById(request.userId);
+        if (donorUser && donorUser.email) {
+          const ReminderService = require('../services/reminder.service');
+          const rescheduleToken = ReminderService.generateRescheduleToken(donorAppointment._id);
+          const rescheduleLink = `${process.env.FRONTEND_URL || 'https://medbridgee.vercel.app'}/reschedule/${rescheduleToken}`;
+
+          await NotificationService.sendEmail(
+            donorUser.email,
+            "You've been Matched! 🩸 - MedBridge",
+            "appointmentConfirmation",
+            {
+              name: donorUser.firstName,
+              hospitalName: req.hospital.name,
+              appointmentDate: formatEgyptDate(appointmentDate),
+              appointmentTime: formatEgyptTime(appointmentDate),
+              hospitalAddress: req.hospital.address,
+              rescheduleLink,
+              frontendUrl: process.env.FRONTEND_URL || "https://medbridgee.vercel.app"
+            }
+          );
+        }
+
+        if (receiveReq.userId) {
+          const patientUser = await User.findById(receiveReq.userId);
+          if (patientUser && patientUser.email) {
+            await NotificationService.sendEmail(
+              patientUser.email,
+              "Donor Found! 🎉 - MedBridge",
+              "appointmentConfirmation",
+              {
+                name: patientUser.firstName,
+                hospitalName: req.hospital.name,
+                appointmentDate: formatEgyptDate(appointmentDate),
+                appointmentTime: formatEgyptTime(appointmentDate),
+                hospitalAddress: req.hospital.address,
+                frontendUrl: process.env.FRONTEND_URL || "https://medbridgee.vercel.app"
+              }
+            );
+          }
         }
 
         // Record on blockchain and save
@@ -626,6 +688,11 @@ exports.reviewRequest = async (req, res) => {
         
         const donorUser = await User.findById(request.userId);
         if (donorUser && donorUser.email) {
+          // Generate a reschedule token
+          const ReminderService = require('../services/reminder.service');
+          const rescheduleToken = ReminderService.generateRescheduleToken(newAppointment._id);
+          const rescheduleLink = `${process.env.FRONTEND_URL || 'https://medbridgee.vercel.app'}/reschedule/${rescheduleToken}`;
+
           await NotificationService.sendEmail(
             donorUser.email,
             "Your Donation Appointment is Scheduled! 🩸",
@@ -633,9 +700,10 @@ exports.reviewRequest = async (req, res) => {
             {
               name: donorUser.firstName,
               hospitalName: req.hospital.name,
-              appointmentDate: new Date(request.date).toLocaleDateString(),
-              appointmentTime: new Date(request.date).toLocaleTimeString(),
+              appointmentDate: formatEgyptDate(request.date),
+              appointmentTime: formatEgyptTime(request.date),
               hospitalAddress: req.hospital.address,
+              rescheduleLink,
               frontendUrl: process.env.FRONTEND_URL || "https://medbridgee.vercel.app"
             }
           );
@@ -1042,6 +1110,11 @@ exports.scheduleAppointment = async (req, res) => {
     const donorUser = await User.findById(userId);
     if (donorUser && donorUser.email) {
       const appDate = new Date(newAppointment.date);
+      // Generate a reschedule token so the donor can reschedule from the email
+      const ReminderService = require('../services/reminder.service');
+      const rescheduleToken = ReminderService.generateRescheduleToken(newAppointment._id);
+      const rescheduleLink = `${process.env.FRONTEND_URL || 'https://medbridgee.vercel.app'}/reschedule/${rescheduleToken}`;
+
       await NotificationService.sendEmail(
         donorUser.email,
         "Your Appointment is Confirmed! 🩸 - MedBridge",
@@ -1049,9 +1122,10 @@ exports.scheduleAppointment = async (req, res) => {
         {
           name: donorUser.firstName,
           hospitalName: req.hospital.name,
-          appointmentDate: appDate.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }),
-          appointmentTime: appDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }),
+          appointmentDate: formatEgyptDate(newAppointment.date),
+          appointmentTime: formatEgyptTime(newAppointment.date),
           hospitalAddress: req.hospital.address,
+          rescheduleLink,
           frontendUrl: process.env.FRONTEND_URL || "https://medbridgee.vercel.app"
         }
       );
@@ -1166,13 +1240,29 @@ exports.completeAppointment = async (req, res) => {
       }
     }
 
-    // 8. Background Orchestration via RabbitMQ
-    // We send this AFTER local updates to sync Inventory and external Notifications
+    // 7.5 Direct Inventory Update — synchronous, no queue dependency.
+    // This ensures inventory is ALWAYS updated even if RabbitMQ is unavailable.
+    if (record && record.bloodType && record.bloodType !== "unknown") {
+      try {
+        await BloodInventory.findOneAndUpdate(
+          { hospitalId: hospital._id, bloodType: record.bloodType },
+          { $inc: { availableBags: 1 }, $set: { lastUpdate: Date.now() } },
+          { new: true, upsert: true }
+        );
+        console.log(`[completeAppointment] ✅ Inventory +1 ${record.bloodType} for hospital ${hospital._id}`);
+      } catch (inventoryErr) {
+        console.error(`[completeAppointment] ❌ Direct inventory update failed:`, inventoryErr.message);
+      }
+    } else {
+      console.warn(`[completeAppointment] ⚠️ Skipping inventory update — blood type unknown or no medical record found.`);
+    }
+
+    // 8. Background Orchestration via RabbitMQ (secondary sync, idempotent)
     await rabbitMQ.sendToQueue(rabbitMQ.queues.APPOINTMENTS, {
       appointmentId: appointment._id,
       action: 'COMPLETED',
       metadata: {
-        bloodType: req.body.bloodType || "A+",
+        bloodType: record?.bloodType || "unknown",
         donationType: donationType,
         userId: appointment.userId,
         hospitalName: hospital.name
@@ -1281,7 +1371,27 @@ exports.getHospitalAppointments = async (req, res) => {
       return apt;
     });
 
-    res.json(decrypted);
+    // Enrich with blood type from MedicalRecord (User.bloodType may be empty)
+    const userIds = decrypted.map((apt) => apt.userId?._id).filter(Boolean);
+    const medRecords = await MedicalRecord.find({ userId: { $in: userIds } })
+      .select("userId bloodType bloodEligible nextBloodEligibleDate")
+      .lean();
+    const recordMap = {};
+    medRecords.forEach((r) => { recordMap[r.userId.toString()] = r; });
+
+    const enriched = decrypted.map((apt) => {
+      if (apt.userId?._id) {
+        const rec = recordMap[apt.userId._id.toString()];
+        if (rec) {
+          apt.userId.bloodType = apt.userId.bloodType || rec.bloodType;
+          apt.userId.bloodEligible = rec.bloodEligible;
+          apt.userId.nextBloodEligibleDate = rec.nextBloodEligibleDate;
+        }
+      }
+      return apt;
+    });
+
+    res.json(enriched);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -1874,12 +1984,12 @@ exports.assignDonorToReceiveRequest = async (req, res) => {
     }); 
 
     // 4. Send Confirmation Emails
-    const appDate = new Date(appointmentDate);
-    const dateStr = appDate.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-    const timeStr = appDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
-
     // Donor Email
     if (donor.email) {
+      const ReminderService = require('../services/reminder.service');
+      const rescheduleToken = ReminderService.generateRescheduleToken(donorAppointment._id);
+      const rescheduleLink = `${process.env.FRONTEND_URL || 'https://medbridgee.vercel.app'}/reschedule/${rescheduleToken}`;
+
       await NotificationService.sendEmail(
         donor.email,
         "Donor Match Confirmed! 🩸 - MedBridge",
@@ -1887,9 +1997,10 @@ exports.assignDonorToReceiveRequest = async (req, res) => {
         {
           name: donor.firstName,
           hospitalName: req.hospital.name,
-          appointmentDate: dateStr,
-          appointmentTime: timeStr,
+          appointmentDate: formatEgyptDate(appointmentDate),
+          appointmentTime: formatEgyptTime(appointmentDate),
           hospitalAddress: req.hospital.address,
+          rescheduleLink,
           frontendUrl: process.env.FRONTEND_URL || "https://medbridgee.vercel.app"
         }
       );
@@ -1904,8 +2015,8 @@ exports.assignDonorToReceiveRequest = async (req, res) => {
         {
           name: request.userId.firstName,
           hospitalName: req.hospital.name,
-          appointmentDate: dateStr,
-          appointmentTime: timeStr,
+          appointmentDate: formatEgyptDate(appointmentDate),
+          appointmentTime: formatEgyptTime(appointmentDate),
           hospitalAddress: req.hospital.address,
           frontendUrl: process.env.FRONTEND_URL || "https://medbridgee.vercel.app"
         }
