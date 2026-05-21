@@ -1183,6 +1183,27 @@ exports.completeAppointment = async (req, res) => {
 
     // 2. Determine donation type & fetch donor medical record
     const donationType = req.body.donationType || appointment.donationType || "blood";
+
+    // 2.5 Handle failed checkup / aborted donation (donation isn't done)
+    if (donationType === "none") {
+      appointment.status = "Cancelled";
+      appointment.donationType = "none";
+      await appointment.save();
+
+      // Notify the donor with an in-app notification
+      await Notification.create({
+        userId: appointment.userId,
+        objective: `Your appointment at ${hospital.name} was finalized, but donation was not completed. You remain available for future donations.`,
+        appointmentId: appointment._id
+      });
+
+      return res.status(200).json({
+        status: "success",
+        message: "Appointment finalized as Donation Not Done. Donor remains available.",
+        data: { appointment }
+      });
+    }
+
     const record = await MedicalRecord.findOne({ userId: appointment.userId });
 
     // 3. Strict Eligibility Validation (Matches original requirements)

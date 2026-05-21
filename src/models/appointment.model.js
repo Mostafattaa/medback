@@ -24,12 +24,13 @@ const appointmentSchema = new mongoose.Schema(
     // NEW AUTOMATION FIELDS
     donationType: {
       type: String,
-      enum: ["blood", "plasma"],
+      enum: ["blood", "plasma", "none"],
       required: true
     },
     volume: {
       type: Number, // ml
       default: function() {
+        if (this.donationType === "none") return 0;
         return this.donationType === "blood" ? 450 : 600;
       }
     },

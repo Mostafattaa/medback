@@ -13,6 +13,7 @@ jest.mock("../notification.service");
 describe("BroadcastService", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    jest.restoreAllMocks();
   });
 
   describe("broadcastUrgentRequest", () => {
@@ -204,15 +205,9 @@ describe("BroadcastService", () => {
     };
 
     it("should send notifications to eligible donors", async () => {
-      Notification.findOne.mockResolvedValue(null); // No duplicate notifications
-      
-      // Mock Notification constructor and save method
-      const mockNotificationSave = jest.fn().mockResolvedValue();
-      Notification.mockImplementation(() => ({
-        save: mockNotificationSave
-      }));
-      
-      NotificationService.sendPushNotification.mockResolvedValue();
+      NotificationService.checkUrgentBroadcastDuplicate.mockResolvedValue(false);
+      NotificationService.createInAppNotification.mockResolvedValue({ _id: "notif123" });
+      NotificationService.sendPushWithPreferences.mockResolvedValue(true);
 
       const result = await BroadcastService.notifyDonors(mockDonors, mockRequest);
 
@@ -220,44 +215,49 @@ describe("BroadcastService", () => {
       expect(result.skipped).toBe(0);
 
       // Should create in-app notifications
-      expect(mockNotificationSave).toHaveBeenCalledTimes(1);
+      expect(NotificationService.createInAppNotification).toHaveBeenCalledTimes(1);
+      expect(NotificationService.createInAppNotification).toHaveBeenCalledWith(expect.objectContaining({
+        userId: "donor1",
+        objective: expect.stringContaining("Urgent: A+ blood needed at City Hospital"),
+        type: "urgent",
+        requestId: "request123"
+      }));
       
       // Should send push notification
-      expect(NotificationService.sendPushNotification).toHaveBeenCalledTimes(1);
-      expect(NotificationService.sendPushNotification).toHaveBeenCalledWith(
+      expect(NotificationService.sendPushWithPreferences).toHaveBeenCalledTimes(1);
+      expect(NotificationService.sendPushWithPreferences).toHaveBeenCalledWith(
+        "donor1",
         "token1",
         "Urgent: A+ Needed Nearby",
         expect.stringContaining("City Hospital urgently needs A+ donors"),
         expect.objectContaining({
           type: "urgent_request",
           requestId: "request123",
-          bloodType: "A+"
+          bloodType: "A+",
+          distance: "2.5"
         })
       );
     });
 
     it("should skip duplicate notifications within 6-hour window", async () => {
-      const existingNotification = { _id: "existing123" };
-      Notification.findOne.mockResolvedValue(existingNotification);
+      NotificationService.checkUrgentBroadcastDuplicate.mockResolvedValue(true);
 
       const result = await BroadcastService.notifyDonors([mockDonors[0]], mockRequest);
 
       expect(result.notified).toBe(0);
       expect(result.skipped).toBe(1);
 
-      expect(Notification.findOne).toHaveBeenCalledWith({
-        userId: "donor1",
-        requestId: "request123",
-        type: "urgent",
-        createdAt: { $gte: expect.any(Date) }
-      });
+      expect(NotificationService.checkUrgentBroadcastDuplicate).toHaveBeenCalledWith(
+        "donor1",
+        "request123"
+      );
     });
   });
 
   describe("notifyHospitals", () => {
     const mockHospitals = [
       {
-        _id: "hospital1",
+        _id: { equals: jest.fn().mockReturnValue(false) },
         hospitalId: 1,
         name: "General Hospital",
         distanceKm: 3.0
@@ -280,9 +280,6 @@ describe("BroadcastService", () => {
       Notification.mockImplementation(() => ({
         save: mockNotificationSave
       }));
-
-      // Mock ObjectId.equals method to return false (different hospital)
-      mockHospitals[0]._id.equals = jest.fn().mockReturnValue(false);
 
       const result = await BroadcastService.notifyHospitals(mockHospitals, mockRequest);
 

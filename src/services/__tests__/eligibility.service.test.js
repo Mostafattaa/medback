@@ -240,6 +240,7 @@ describe("EligibilityService", () => {
       await EligibilityService.sendEligibilityNotification(mockUser, ["plasma"]);
 
       expect(NotificationService.sendPushWithPreferences).toHaveBeenCalledWith(
+        "user1",
         "token123",
         "You're Eligible to Donate Again!",
         "Great news! You can now donate plasma. Schedule your next appointment today.",
@@ -253,6 +254,7 @@ describe("EligibilityService", () => {
       await EligibilityService.sendEligibilityNotification(mockUser, ["blood", "plasma"]);
 
       expect(NotificationService.sendPushWithPreferences).toHaveBeenCalledWith(
+        "user1",
         "token123",
         "You're Eligible to Donate Again!",
         "Great news! You can now donate blood and plasma. Schedule your next appointment today.",
@@ -294,7 +296,7 @@ describe("EligibilityService", () => {
 
       await EligibilityService.sendEligibilityNotification(userWithoutToken, ["blood"]);
 
-      expect(NotificationService.sendPushWithPreferences).toHaveBeenCalled();
+      expect(NotificationService.sendPushWithPreferences).not.toHaveBeenCalled();
       expect(NotificationService.createInAppNotification).toHaveBeenCalled();
     });
 

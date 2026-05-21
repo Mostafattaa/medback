@@ -34,7 +34,7 @@ describe('Appointment Model Schema', () => {
 
     it('should have correct donationType enum values', () => {
       const donationTypeField = Appointment.schema.paths.donationType;
-      expect(donationTypeField.enumValues).toEqual(['blood', 'plasma']);
+      expect(donationTypeField.enumValues).toEqual(['blood', 'plasma', 'none']);
       expect(donationTypeField.isRequired).toBe(true);
     });
 
@@ -133,26 +133,13 @@ describe('Appointment Model Schema', () => {
 
   describe('Volume Default Logic', () => {
     it('should set default volume based on donation type', () => {
-      // Test blood donation
-      const bloodAppointment = new Appointment({
-        userId: new mongoose.Types.ObjectId(),
-        date: new Date('2024-12-25T10:00:00Z'),
-        donationType: 'blood',
-        scheduledBy: new mongoose.Types.ObjectId()
-      });
-      
-      // Test plasma donation
-      const plasmaAppointment = new Appointment({
-        userId: new mongoose.Types.ObjectId(),
-        date: new Date('2024-12-25T10:00:00Z'),
-        donationType: 'plasma',
-        scheduledBy: new mongoose.Types.ObjectId()
-      });
-
-      // Note: The default function logic would be tested in integration tests
-      // Here we just verify the schema has the default function
       const volumeField = Appointment.schema.paths.volume;
       expect(typeof volumeField.defaultValue).toBe('function');
+      
+      const defaultFn = volumeField.defaultValue;
+      expect(defaultFn.call({ donationType: 'blood' })).toBe(450);
+      expect(defaultFn.call({ donationType: 'plasma' })).toBe(600);
+      expect(defaultFn.call({ donationType: 'none' })).toBe(0);
     });
   });
 
