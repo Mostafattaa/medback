@@ -923,8 +923,8 @@ exports.bookAppointment = async (req, res) => {
       {
         name: req.user.firstName,
         hospitalName: hospitalName,
-        appointmentDate: appDate.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }),
-        appointmentTime: appDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }),
+        appointmentDate: appDate.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Africa/Cairo' }),
+        appointmentTime: appDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Africa/Cairo' }),
         hospitalAddress: hospitalAddress,
         frontendUrl: process.env.FRONTEND_URL || "https://medbridgee.vercel.app"
       }

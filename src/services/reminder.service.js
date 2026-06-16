@@ -86,18 +86,20 @@ class ReminderService {
       const rescheduleToken = this.generateRescheduleToken(appointment._id);
       const rescheduleLink = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/reschedule/${rescheduleToken}`;
 
-      // Format appointment date and time
+      // Format appointment date and time in Egypt Timezone
       const appointmentDate = new Date(appointment.date);
       const formattedDate = appointmentDate.toLocaleDateString('en-US', {
         weekday: 'long',
         year: 'numeric',
         month: 'long',
-        day: 'numeric'
+        day: 'numeric',
+        timeZone: 'Africa/Cairo'
       });
       const formattedTime = appointmentDate.toLocaleTimeString('en-US', {
         hour: 'numeric',
         minute: '2-digit',
-        hour12: true
+        hour12: true,
+        timeZone: 'Africa/Cairo'
       });
 
       // Send email reminder using preference-aware method
@@ -115,6 +117,8 @@ class ReminderService {
               hospitalName: hospital.name,
               hospitalAddress: hospital.address,
               rescheduleLink: rescheduleLink,
+              timeLeft: "24",
+              timeLeftUnit: "hours until your appointment",
               preparationTips: this.getPreparationTips(),
               itemsToBring: this.getItemsToBring()
             }
@@ -186,12 +190,13 @@ class ReminderService {
         return;
       }
 
-      // Format appointment time
+      // Format appointment time in Egypt Timezone
       const appointmentDate = new Date(appointment.date);
       const formattedTime = appointmentDate.toLocaleTimeString('en-US', {
         hour: 'numeric',
         minute: '2-digit',
-        hour12: true
+        hour12: true,
+        timeZone: 'Africa/Cairo'
       });
 
       // Send push notification using preference-aware method
@@ -282,17 +287,123 @@ class ReminderService {
   }
 
   /**
+   * Find appointments needing daily countdown reminders (7 days before down to 2 days before)
+   * Sends once per day — safe for UTC (Vercel/MongoDB).
+   * @returns {Promise<Array>} Appointments needing a daily reminder today
+   */
+  static async findDailyReminders() {
+    try {
+      const now = new Date();
+      // Look for appointments happening between 2 and 7 days from now
+      const minDate = new Date(now.getTime() + 2 * 24 * 60 * 60 * 1000);
+      const maxDate = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+
+      // UTC midnight of today — avoids local timezone issues on Vercel
+      const todayUTCMidnight = new Date(Date.UTC(
+        now.getUTCFullYear(),
+        now.getUTCMonth(),
+        now.getUTCDate(),
+        0, 0, 0, 0
+      ));
+
+      const appointments = await Appointment.find({
+        date: { $gte: minDate, $lte: maxDate },
+        status: "Scheduled",
+        // Only send if no reminder sent today (UTC-based)
+        $or: [
+          { lastDailyReminderDate: null },
+          { lastDailyReminderDate: { $exists: false } },
+          { lastDailyReminderDate: { $lt: todayUTCMidnight } }
+        ]
+      })
+      .populate("userId", "firstName lastName email fcmToken notificationPreferences")
+      .populate("scheduledBy", "name address")
+      .lean();
+
+      return appointments;
+    } catch (error) {
+      console.error("Error finding daily reminders:", error);
+      throw error;
+    }
+  }
+
+  /**
+   * Send a daily countdown reminder email
+   * @param {Object} appointment - Appointment object with populated user and hospital
+   */
+  static async sendDailyReminder(appointment) {
+    try {
+      const user = appointment.userId;
+      const hospital = appointment.scheduledBy;
+
+      if (!user || !hospital || !user.email) {
+        console.log(`[ReminderService] Skipping daily reminder — missing user/hospital/email for appointment ${appointment._id}`);
+        return;
+      }
+
+      const rescheduleToken = this.generateRescheduleToken(appointment._id);
+      const rescheduleLink = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/reschedule/${rescheduleToken}`;
+
+      const appointmentDate = new Date(appointment.date);
+      const now = new Date();
+      const msLeft = appointmentDate - now;
+      const daysLeft = Math.ceil(msLeft / (1000 * 60 * 60 * 24));
+
+      const formattedDate = appointmentDate.toLocaleDateString('en-US', {
+        weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Africa/Cairo'
+      });
+      const formattedTime = appointmentDate.toLocaleTimeString('en-US', {
+        hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Africa/Cairo'
+      });
+
+      try {
+        const emailSent = await NotificationService.sendEmailWithPreferences(
+          user._id,
+          user.email,
+          `${daysLeft} Day${daysLeft !== 1 ? 's' : ''} Until Your Donation at ${hospital.name}`,
+          "appointmentReminder",
+          {
+            firstName: user.firstName,
+            appointmentDate: formattedDate,
+            appointmentTime: formattedTime,
+            hospitalName: hospital.name,
+            hospitalAddress: hospital.address,
+            rescheduleLink,
+            timeLeft: daysLeft.toString(),
+            timeLeftUnit: `day${daysLeft !== 1 ? 's' : ''} until your appointment`,
+          }
+        );
+
+        if (emailSent) {
+          console.log(`[ReminderService] Daily reminder (${daysLeft} days) sent to ${user.email}`);
+        }
+      } catch (emailError) {
+        console.error(`[ReminderService] Failed to send daily reminder to ${user.email}:`, emailError);
+      }
+
+      // Update lastDailyReminderDate to today so we don't resend today
+      await Appointment.findByIdAndUpdate(appointment._id, {
+        lastDailyReminderDate: new Date()
+      });
+
+      console.log(`[ReminderService] Daily reminder processed for appointment ${appointment._id} (${daysLeft} days left)`);
+    } catch (error) {
+      console.error("Error sending daily reminder:", error);
+      throw error;
+    }
+  }
+
+  /**
    * Get preparation tips for email template
    * @returns {String} HTML formatted preparation tips
    */
   static getPreparationTips() {
     const tips = [
-      "Drink at least 16 ounces of water before donation",
-      "Eat iron-rich foods in the 24 hours before donation",
-      "Get adequate sleep the night before donation",
-      "Avoid fatty foods on the day of donation"
+      "Drink at least 500 ml of water before donation",
+      "Eat iron-rich foods in the 24 hours before donation (beans, red meat, spinach)",
+      "Get at least 7 hours of sleep the night before",
+      "Avoid fatty foods and alcohol on the day of donation"
     ];
-
     return tips.map(tip => `<li>${tip}</li>`).join("");
   }
 
@@ -302,11 +413,11 @@ class ReminderService {
    */
   static getItemsToBring() {
     const items = [
-      "Valid photo ID",
-      "Comfortable clothing with sleeves that can be rolled up",
-      "List of any medications you are currently taking"
+      "Valid National ID or Passport",
+      "Comfortable clothing with sleeves that roll up easily",
+      "List of any current medications",
+      "A light snack and water for after the donation"
     ];
-
     return items.map(item => `<li>${item}</li>`).join("");
   }
 }

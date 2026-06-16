@@ -212,10 +212,21 @@ app.get("/api/admin/job-logs", async (req, res) => {
   }
 });
 
+// Helper: verify cron auth — accepts both Vercel's Bearer token and x-cron-secret header
+function verifyCronAuth(req) {
+  const cronSecret = process.env.CRON_SECRET;
+  if (!cronSecret) return false;
+  // Vercel Cron Jobs send: Authorization: Bearer <CRON_SECRET>
+  const authHeader = req.headers["authorization"];
+  if (authHeader && authHeader === `Bearer ${cronSecret}`) return true;
+  // Manual / external schedulers send: x-cron-secret: <CRON_SECRET>
+  if (req.headers["x-cron-secret"] === cronSecret) return true;
+  return false;
+}
+
 // Cron - Reset Plasma
 app.post("/api/cron/reset-plasma-counter", async (req, res) => {
-  const secret = req.headers["x-cron-secret"];
-  if (secret !== process.env.CRON_SECRET) return res.status(401).json({ message: "Unauthorized" });
+  if (!verifyCronAuth(req)) return res.status(401).json({ message: "Unauthorized" });
   try {
     const MedicalRecord = require("./models/medical-record.model");
     const result = await MedicalRecord.updateMany({ plasmaDonationsThisYear: { $gt: 0 } }, { $set: { plasmaDonationsThisYear: 0 } });
@@ -227,14 +238,31 @@ app.post("/api/cron/reset-plasma-counter", async (req, res) => {
 
 // Cron - Eligibility
 app.post("/api/cron/eligibility-unlock", async (req, res) => {
-  const secret = req.headers["x-cron-secret"];
-  if (secret !== process.env.CRON_SECRET) return res.status(401).json({ message: "Unauthorized" });
+  if (!verifyCronAuth(req)) return res.status(401).json({ message: "Unauthorized" });
   try {
     const EligibilityService = require("./services/eligibility.service");
     const result = await EligibilityService.processEligibilityUnlocks();
     res.json({ message: "Eligibility unlock process completed.", summary: result });
   } catch (error) {
     res.status(500).json({ message: "Eligibility unlock process failed", error: error.message });
+  }
+});
+
+// Cron - Daily Appointment Reminders (Vercel Cron + external schedulers)
+app.post("/api/cron/appointment-reminders", async (req, res) => {
+  if (!verifyCronAuth(req)) return res.status(401).json({ message: "Unauthorized" });
+  try {
+    const ReminderService = require("./services/reminder.service");
+    const appointments = await ReminderService.findDailyReminders();
+    for (const appointment of appointments) {
+      await ReminderService.sendDailyReminder(appointment);
+    }
+    res.json({
+      message: "Daily appointment reminders sent.",
+      count: appointments.length
+    });
+  } catch (error) {
+    res.status(500).json({ message: "Daily reminder job failed", error: error.message });
   }
 });
 

@@ -40,6 +40,7 @@ const appointmentSchema = new mongoose.Schema(
       twentyFourHour: { type: Boolean, default: false },
       twoHour: { type: Boolean, default: false }
     },
+    lastDailyReminderDate: { type: Date, default: null }, // Track daily countdown email
     rescheduleCount: { type: Number, default: 0 },
     originalDate: { type: Date } // Track if rescheduled
   },
@@ -91,7 +92,7 @@ appointmentSchema.methods.reschedule = function (newDate) {
 };
 
 // Create compound index for efficient reminder queries
-appointmentSchema.index({ date: 1, status: 1, "remindersSent.twentyFourHour": 1, "remindersSent.twoHour": 1 });
+appointmentSchema.index({ date: 1, status: 1, "remindersSent.twentyFourHour": 1, "remindersSent.twoHour": 1, lastDailyReminderDate: 1 });
 
 const Appointment = mongoose.model("Appointment", appointmentSchema);
 module.exports = Appointment;

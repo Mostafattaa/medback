@@ -374,10 +374,10 @@ describe("ReminderService", () => {
     it("should return HTML formatted preparation tips", () => {
       const result = ReminderService.getPreparationTips();
 
-      expect(result).toContain("<li>Drink at least 16 ounces of water before donation</li>");
-      expect(result).toContain("<li>Eat iron-rich foods in the 24 hours before donation</li>");
-      expect(result).toContain("<li>Get adequate sleep the night before donation</li>");
-      expect(result).toContain("<li>Avoid fatty foods on the day of donation</li>");
+      expect(result).toContain("<li>Drink at least 500 ml of water before donation</li>");
+      expect(result).toContain("<li>Eat iron-rich foods in the 24 hours before donation (beans, red meat, spinach)</li>");
+      expect(result).toContain("<li>Get at least 7 hours of sleep the night before</li>");
+      expect(result).toContain("<li>Avoid fatty foods and alcohol on the day of donation</li>");
     });
   });
 
@@ -385,9 +385,10 @@ describe("ReminderService", () => {
     it("should return HTML formatted items list", () => {
       const result = ReminderService.getItemsToBring();
 
-      expect(result).toContain("<li>Valid photo ID</li>");
-      expect(result).toContain("<li>Comfortable clothing with sleeves that can be rolled up</li>");
-      expect(result).toContain("<li>List of any medications you are currently taking</li>");
+      expect(result).toContain("<li>Valid National ID or Passport</li>");
+      expect(result).toContain("<li>Comfortable clothing with sleeves that roll up easily</li>");
+      expect(result).toContain("<li>List of any current medications</li>");
+      expect(result).toContain("<li>A light snack and water for after the donation</li>");
     });
   });
 });

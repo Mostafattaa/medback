@@ -151,10 +151,10 @@ exports.rescheduleAppointment = async (req, res) => {
     if (user?.email) {
       try {
         const formattedNewDate = parsedDate.toLocaleDateString("en-US", {
-          weekday: "long", year: "numeric", month: "long", day: "numeric",
+          weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "Africa/Cairo"
         });
         const formattedNewTime = parsedDate.toLocaleTimeString("en-US", {
-          hour: "numeric", minute: "2-digit", hour12: true,
+          hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Africa/Cairo"
         });
 
         await NotificationService.sendEmailWithPreferences(

@@ -149,12 +149,60 @@ class SchedulerService {
   }
 
   /**
+   * Start the daily countdown reminder job (runs once per day at 08:00 AM UTC)
+   * Sends a "X days left" email to donors with appointments in the next 2–7 days.
+   */
+  static startDailyReminderJob() {
+    cron.schedule("0 8 * * *", async () => {
+      const jobName = "daily-appointment-reminders";
+      const startTime = new Date();
+      console.log(`[SCHEDULER] [${startTime.toISOString()}] Starting job: ${jobName}`);
+
+      let retryCount = 0;
+      let success = false;
+
+      while (retryCount < MAX_RETRIES && !success) {
+        try {
+          const appointments = await ReminderService.findDailyReminders();
+
+          for (const appointment of appointments) {
+            await ReminderService.sendDailyReminder(appointment);
+          }
+
+          console.log(
+            `[SCHEDULER] [${new Date().toISOString()}] Job "${jobName}" completed. ` +
+              `Daily reminders sent: ${appointments.length}`
+          );
+
+          await this.logJob(jobName, "success", startTime, {
+            recordsProcessed: appointments.length,
+          });
+          success = true;
+        } catch (error) {
+          const shouldRetry = await this.handleJobError(jobName, error, retryCount);
+          if (!shouldRetry) {
+            await this.logJob(jobName, "failed", startTime, {
+              error: error.message,
+              retryCount,
+            });
+            break;
+          }
+          retryCount++;
+        }
+      }
+    });
+
+    console.log("[SCHEDULER] Daily reminder job scheduled (every day at 08:00 UTC)");
+  }
+
+  /**
    * Initialize and start all cron jobs
    */
   static initializeJobs() {
     console.log("[SCHEDULER] Initializing cron jobs...");
     this.startReminderJob();
     this.startEligibilityJob();
+    this.startDailyReminderJob();
     console.log("[SCHEDULER] All cron jobs initialized.");
   }
 }
