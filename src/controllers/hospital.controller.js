@@ -526,8 +526,13 @@ exports.reviewRequest = async (req, res) => {
     // Handle receive request approval with fulfillment methods
     if (type === "receive" && status === "Approved") {
       if (fulfillmentMethod === "inventory") {
-        // Approve with inventory
-        const result = await approveWithInventory(request, req.hospital);
+        // Approve with inventory — requires appointmentDate in body
+        if (!appointmentDate) {
+          return res.status(400).json({
+            message: "appointmentDate is required for inventory fulfillment"
+          });
+        }
+        const result = await approveWithInventory(request, req.hospital, appointmentDate);
         return res.json(result);
       } else if (fulfillmentMethod === "donor") {
         // Approve with donor assignment - use existing function
@@ -738,9 +743,9 @@ exports.reviewRequest = async (req, res) => {
   }
 };
 
-// Helper: Approve with inventory
-async function approveWithInventory(request, hospital) {
-  // 1. Instant Check: We still need to check BEFORE proceeding
+// Helper: Approve with inventory — schedules transfusion appointment, defers inventory deduction to completion
+async function approveWithInventory(request, hospital, appointmentDate) {
+  // 1. Verify stock exists before committing
   const inventory = await BloodInventory.findOne({
     hospitalId: hospital._id,
     bloodType: request.bloodType,
@@ -750,22 +755,25 @@ async function approveWithInventory(request, hospital) {
     throw new Error(`Cannot approve: ${request.bloodType} blood is not available in inventory.`);
   }
 
-  // ---------------------------------------------------------
-  // 2. NEW: Offload inventory deduction to RabbitMQ
-  // ---------------------------------------------------------
-  await rabbitMQ.sendToQueue(rabbitMQ.queues.INVENTORY, {
-    hospitalId: hospital._id,
-    bloodType: request.bloodType,
-    action: 'REMOVE', // This triggers the worker to deduct 1 bag and check thresholds
-    quantity: 1
+  // 2. Create a scheduled transfusion appointment for the patient
+  //    donationType "none" signals this is a receive/transfusion, not a donation.
+  //    receiveRequestId links back so completion can trigger inventory deduction.
+  const transfusionAppointment = await Appointment.create({
+    userId: request.userId,
+    date: appointmentDate,
+    donationType: "none",
+    scheduledBy: hospital._id,
+    status: "Scheduled",
+    notes: `Transfusion appointment for receive request #${request.receiveId || request._id}`,
+    receiveRequestId: request._id,
   });
 
-  // 3. Update request status
+  // 3. Update request — no inventory deduction yet
   request.status = "Approved";
   request.reviewedBy = hospital._id;
   request.fulfillmentMethod = "inventory";
 
-  // 4. Record on blockchain (Keep this as is)
+  // 4. Record on blockchain
   const { txHash, blockIndex } = await blockchainService.recordReview(
     request,
     hospital,
@@ -776,22 +784,41 @@ async function approveWithInventory(request, hospital) {
   request.blockIndex = blockIndex;
   await request.save();
 
-  // 5. Notify patient via RabbitMQ (Bonus: Use the Notification Queue)
+  // 5. Send confirmation email to patient
   if (request.userId) {
-     await rabbitMQ.sendToQueue(rabbitMQ.queues.NOTIFICATIONS, {
+    const patientUser = await User.findById(request.userId);
+    if (patientUser && patientUser.email) {
+      await NotificationService.sendEmail(
+        patientUser.email,
+        "Transfusion Appointment Scheduled 🩸 - MedBridge",
+        "appointmentConfirmation",
+        {
+          name: patientUser.firstName,
+          hospitalName: hospital.name,
+          appointmentDate: formatEgyptDate(appointmentDate),
+          appointmentTime: formatEgyptTime(appointmentDate),
+          hospitalAddress: hospital.address,
+          frontendUrl: process.env.FRONTEND_URL || "https://medbridgee.vercel.app"
+        }
+      );
+    }
+
+    // 6. In-app notification
+    await rabbitMQ.sendToQueue(rabbitMQ.queues.NOTIFICATIONS, {
       userId: request.userId,
       title: "Blood Request Approved! 🩸",
-      message: `Your request for ${request.bloodType} has been approved. Please visit ${hospital.name} for pickup.`,
-      requestId: request._id
+      message: `Your request for ${request.bloodType} has been approved. A transfusion appointment has been scheduled at ${hospital.name} on ${formatEgyptDate(appointmentDate)} at ${formatEgyptTime(appointmentDate)}.`,
+      requestId: request._id,
+      appointmentId: transfusionAppointment._id,
     });
   }
 
   return {
-    message: "Request approved and queued for inventory update",
+    message: "Request approved. Transfusion appointment scheduled — inventory will be deducted on appointment completion.",
     request,
+    appointment: transfusionAppointment,
     fulfillmentMethod: "inventory",
-    inventoryUpdated: "pending_worker", // Let the frontend know it's being processed
-    estimatedNewLevel: inventory.availableBags - 1, // Visual feedback
+    currentInventory: inventory.availableBags,
   };
 }
 
@@ -1180,6 +1207,56 @@ exports.completeAppointment = async (req, res) => {
         message: "Appointment not found or unauthorized access" 
       });
     }
+
+    // ─── TRANSFUSION APPOINTMENT (receive request fulfilled via inventory) ───
+    // Detected by the presence of receiveRequestId on the appointment.
+    if (appointment.receiveRequestId) {
+      // Mark appointment completed
+      appointment.status = "Completed";
+      await appointment.save();
+
+      // Load the linked receive request to get blood type
+      const receiveReq = await ReceiveRequest.findById(appointment.receiveRequestId);
+      if (!receiveReq) {
+        return res.status(404).json({
+          status: "fail",
+          message: "Linked receive request not found"
+        });
+      }
+
+      const { bloodType } = receiveReq;
+
+      // Deduct 1 bag from inventory directly (synchronous, reliable)
+      try {
+        await BloodInventory.findOneAndUpdate(
+          { hospitalId: hospital._id, bloodType },
+          { $inc: { availableBags: -1 }, $set: { lastUpdate: Date.now() } },
+          { new: true }
+        );
+        console.log(`[completeAppointment] ✅ Inventory -1 ${bloodType} for hospital ${hospital._id} (transfusion completed)`);
+      } catch (invErr) {
+        console.error(`[completeAppointment] ❌ Inventory deduction failed:`, invErr.message);
+      }
+
+      // Fire RabbitMQ REMOVE so threshold checks / alerts still run
+      await rabbitMQ.sendToQueue(rabbitMQ.queues.INVENTORY, {
+        hospitalId: hospital._id,
+        bloodType,
+        action: "REMOVE",
+        quantity: 1,
+      });
+
+      // Mark receive request completed
+      receiveReq.status = "Completed";
+      await receiveReq.save();
+
+      return res.status(200).json({
+        status: "success",
+        message: "Transfusion appointment completed. Inventory deducted.",
+        data: { appointment, receiveRequest: receiveReq }
+      });
+    }
+    // ─── END TRANSFUSION BRANCH ─────────────────────────────────────────────
 
     // 2. Determine donation type & fetch donor medical record
     const donationType = req.body.donationType || appointment.donationType || "blood";

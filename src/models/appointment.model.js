@@ -42,7 +42,12 @@ const appointmentSchema = new mongoose.Schema(
     },
     lastDailyReminderDate: { type: Date, default: null }, // Track daily countdown email
     rescheduleCount: { type: Number, default: 0 },
-    originalDate: { type: Date } // Track if rescheduled
+    originalDate: { type: Date }, // Track if rescheduled
+    receiveRequestId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "ReceiveRequest",
+      default: null
+    } // Set for transfusion appointments — triggers delayed inventory deduction on completion
   },
   { timestamps: true }
 );
