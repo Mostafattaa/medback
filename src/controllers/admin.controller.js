@@ -74,13 +74,22 @@ exports.getAllUsers = async (req, res) => {
 // @route   DELETE /api/admin/users/:id
 exports.deleteUser = async (req, res) => {
   try {
-    const user = await User.findByIdAndDelete(req.params.id);
+    const user = await User.findById(req.params.id);
     if (!user) return res.status(404).json({ message: "User not found" });
+
+    // Cascade delete all related data for this user
+    await Promise.all([
+      DonationRequest.deleteMany({ userId: req.params.id }),
+      ReceiveRequest.deleteMany({ userId: req.params.id }),
+      Appointment.deleteMany({ userId: req.params.id }),
+    ]);
+
+    await User.findByIdAndDelete(req.params.id);
 
     await scanAndDelete("admin_users:*");
     console.log("🧹 Redis: Admin users cache cleared after deletion");
 
-    res.json({ message: "User deleted successfully" });
+    res.json({ message: "User and all related data deleted successfully" });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

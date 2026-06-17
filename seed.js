@@ -20,6 +20,22 @@ const seedData = async () => {
   try {
     const uri =
       process.env.MONGODB_URI || "mongodb://localhost:27017/blood_donation";
+
+    // ─── PRODUCTION GUARD ─────────────────────────────────────────────────
+    // Prevent accidental seed on production database
+    if (process.env.NODE_ENV === "production" || process.env.VERCEL === "1") {
+      console.error("❌ SEED BLOCKED: Cannot run seed.js in production environment!");
+      console.error("   Set NODE_ENV=development or remove VERCEL=1 to run seed.");
+      process.exit(1);
+    }
+    // Also guard against production MongoDB URIs (Atlas clusters)
+    if (uri && uri.includes("mongodb+srv") && !process.env.ALLOW_PROD_SEED) {
+      console.error("❌ SEED BLOCKED: Detected a MongoDB Atlas URI (cloud database).");
+      console.error("   If you really want to seed a remote DB, set ALLOW_PROD_SEED=true");
+      process.exit(1);
+    }
+    // ──────────────────────────────────────────────────────────────────────
+
     await mongoose.connect(uri);
     console.log("Connected to MongoDB for seeding...");
 
