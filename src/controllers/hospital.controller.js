@@ -526,16 +526,13 @@ exports.reviewRequest = async (req, res) => {
     // Handle receive request approval with fulfillment methods
     if (type === "receive" && status === "Approved") {
       if (fulfillmentMethod === "inventory") {
-        // Require appointmentDate — default to tomorrow 09:00 Egypt time if not provided
-        const resolvedAppointmentDate = appointmentDate
-          ? new Date(appointmentDate)
-          : (() => {
-              const d = new Date();
-              d.setDate(d.getDate() + 1);
-              d.setHours(9, 0, 0, 0);
-              return d;
-            })();
-        const result = await approveWithInventory(request, req.hospital, resolvedAppointmentDate);
+        // Approve with inventory — requires appointmentDate in body
+        if (!appointmentDate) {
+          return res.status(400).json({
+            message: "appointmentDate is required for inventory fulfillment"
+          });
+        }
+        const result = await approveWithInventory(request, req.hospital, appointmentDate);
         return res.json(result);
       } else if (fulfillmentMethod === "donor") {
         // Approve with donor assignment - use existing function
