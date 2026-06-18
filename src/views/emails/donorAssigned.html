@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Donor Found - MedBridge</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f4f6f9; color: #333; padding: 20px; }
+        .wrapper { max-width: 600px; margin: 0 auto; }
+        .container { background-color: #ffffff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 20px rgba(0,0,0,0.08); }
+        .header { background: linear-gradient(135deg, #27ae60 0%, #1e8449 100%); color: white; padding: 40px 30px; text-align: center; }
+        .header-logo { font-size: 28px; font-weight: 900; letter-spacing: 1px; margin-bottom: 10px; }
+        .header-badge { display: inline-block; background: rgba(255,255,255,0.2); border: 1px solid rgba(255,255,255,0.4); border-radius: 30px; padding: 6px 20px; font-size: 14px; font-weight: 600; letter-spacing: 0.5px; }
+        .confirmed-banner { background: #f0fff4; border-bottom: 3px solid #27ae60; padding: 16px 30px; text-align: center; }
+        .confirmed-banner p { color: #1e8449; font-size: 15px; font-weight: 600; }
+        .content { padding: 30px; }
+        .greeting { font-size: 18px; color: #2c3e50; margin-bottom: 12px; font-weight: 600; }
+        .intro { color: #555; font-size: 15px; line-height: 1.7; margin-bottom: 24px; }
+        .appointment-box { background: #f0fff4; border: 1px solid #a9dfbf; border-left: 5px solid #27ae60; border-radius: 10px; padding: 20px 24px; margin-bottom: 28px; }
+        .appointment-box h3 { color: #1e8449; font-size: 15px; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 14px; font-weight: 700; }
+        .donor-box { background: #fff8f0; border: 1px solid #f5cba7; border-left: 5px solid #e67e22; border-radius: 10px; padding: 20px 24px; margin-bottom: 28px; }
+        .donor-box h3 { color: #d35400; font-size: 15px; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 14px; font-weight: 700; }
+        .detail-row { display: flex; align-items: flex-start; margin-bottom: 10px; font-size: 15px; }
+        .detail-row:last-child { margin-bottom: 0; }
+        .detail-label { font-weight: 600; color: #666; min-width: 130px; flex-shrink: 0; }
+        .detail-value { color: #333; }
+        .fulfillment-badge { display: inline-block; background: #27ae60; color: white; border-radius: 30px; padding: 5px 16px; font-size: 13px; font-weight: 700; }
+        .section { margin-bottom: 26px; }
+        .section-title { font-size: 16px; font-weight: 700; color: #2c3e50; margin-bottom: 14px; display: flex; align-items: center; gap: 8px; }
+        .section-title .icon { width: 28px; height: 28px; border-radius: 50%; background: #27ae60; color: white; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; flex-shrink: 0; }
+        .section-title .icon-blue { background: #0060a8; }
+        .section-title .icon-amber { background: #f39c12; }
+        .tip-list { list-style: none; padding: 0; }
+        .tip-list li { display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; border-radius: 8px; font-size: 14px; color: #444; line-height: 1.5; margin-bottom: 6px; background: #f8f9fa; border: 1px solid #eee; }
+        .tip-list li:last-child { margin-bottom: 0; }
+        .tip-check { color: #27ae60; font-weight: bold; font-size: 16px; flex-shrink: 0; margin-top: 1px; }
+        .tip-warn  { color: #e67e22; font-weight: bold; font-size: 16px; flex-shrink: 0; margin-top: 1px; }
+        .tip-bring { color: #0060a8; font-weight: bold; font-size: 16px; flex-shrink: 0; margin-top: 1px; }
+        .note-box { background: #fffbea; border: 1px solid #f5e287; border-left: 4px solid #f39c12; border-radius: 8px; padding: 14px 18px; font-size: 13px; color: #7d5f00; line-height: 1.6; margin-bottom: 26px; }
+        .reschedule-section { background: #f0f4ff; border: 1px dashed #a0b4e8; border-radius: 10px; padding: 22px; text-align: center; margin-bottom: 26px; }
+        .reschedule-section p { color: #555; font-size: 14px; margin-bottom: 14px; }
+        .reschedule-btn { display: inline-block; background: #3498db; color: white; padding: 12px 30px; text-decoration: none; border-radius: 30px; font-weight: 700; font-size: 14px; }
+        .cta-center { text-align: center; margin-bottom: 4px; }
+        .cta-btn { display: inline-block; background: #27ae60; color: white; padding: 13px 32px; text-decoration: none; border-radius: 30px; font-weight: 700; font-size: 15px; }
+        .footer { background: #f8f9fa; border-top: 1px solid #eee; padding: 22px 30px; text-align: center; }
+        .footer p { font-size: 12px; color: #999; margin-bottom: 4px; }
+        .footer strong { color: #555; }
+        @media only screen and (max-width: 600px) { body { padding: 10px; } .content { padding: 20px; } }
+    </style>
+</head>
+<body>
+<div class="wrapper">
+<div class="container">
+
+    <!-- Header -->
+    <div class="header">
+        <div class="header-logo">🎉 MedBridge</div>
+        <div class="header-badge">Donor Found & Appointment Scheduled ✓</div>
+    </div>
+
+    <!-- Confirmed Banner -->
+    <div class="confirmed-banner">
+        <p>✅ A compatible donor has been found for your blood request and an appointment has been scheduled!</p>
+    </div>
+
+    <!-- Content -->
+    <div class="content">
+        <p class="greeting">Hello <strong>{{name}}</strong>,</p>
+        <p class="intro">
+            Wonderful news! <strong>{{hospitalName}}</strong> has found a compatible donor for your blood request.
+            A donation appointment has been arranged — the donor will donate blood specifically for your needs.
+            Please review all appointment details and instructions below.
+        </p>
+
+        <!-- Appointment Details -->
+        <div class="appointment-box">
+            <h3>📅 Your Appointment Details</h3>
+            <div class="detail-row">
+                <span class="detail-label">Hospital</span>
+                <span class="detail-value">{{hospitalName}}</span>
+            </div>
+            <div class="detail-row">
+                <span class="detail-label">Date</span>
+                <span class="detail-value">{{appointmentDate}}</span>
+            </div>
+            <div class="detail-row">
+                <span class="detail-label">Time</span>
+                <span class="detail-value">{{appointmentTime}}</span>
+            </div>
+            <div class="detail-row">
+                <span class="detail-label">Address</span>
+                <span class="detail-value">{{hospitalAddress}}</span>
+            </div>
+            <div class="detail-row">
+                <span class="detail-label">Blood Type</span>
+                <span class="detail-value">{{bloodType}}</span>
+            </div>
+            <div class="detail-row">
+                <span class="detail-label">Fulfillment</span>
+                <span class="detail-value"><span class="fulfillment-badge">👤 Assigned Donor</span></span>
+            </div>
+        </div>
+
+        <!-- Donor Info -->
+        <div class="donor-box">
+            <h3>🩸 Your Assigned Donor</h3>
+            <div class="detail-row">
+                <span class="detail-label">Donor Name</span>
+                <span class="detail-value">{{donorName}}</span>
+            </div>
+            <div class="detail-row">
+                <span class="detail-label">Blood Type</span>
+                <span class="detail-value">{{donorBloodType}}</span>
+            </div>
+            <p style="font-size:12px; color:#888; margin-top:10px;">
+                ℹ️ Donor personal contact details are kept confidential for privacy. The hospital coordinates the appointment.
+            </p>
+        </div>
+
+        <!-- Before Appointment -->
+        <div class="section">
+            <div class="section-title">
+                <span class="icon">✓</span> Before Your Appointment
+            </div>
+            <ul class="tip-list">
+                <li><span class="tip-check">✓</span> <strong>Arrive on time</strong> — the donor has arranged their schedule around this appointment</li>
+                <li><span class="tip-check">✓</span> <strong>Bring your National ID or Passport</strong> for hospital check-in</li>
+                <li><span class="tip-check">✓</span> <strong>Eat a light meal beforehand</strong> and stay hydrated</li>
+                <li><span class="tip-check">✓</span> <strong>Bring a companion</strong> — a family member or friend for support and transport</li>
+                <li><span class="tip-check">✓</span> <strong>Inform your doctor</strong> about the scheduled transfusion if you have other ongoing treatments</li>
+                <li><span class="tip-warn">✗</span> <strong>Do not miss or cancel late</strong> — the donor has committed to donate on this date</li>
+                <li><span class="tip-warn">✗</span> <strong>Do not take blood thinners</strong> without consulting your doctor beforehand</li>
+            </ul>
+        </div>
+
+        <!-- What to Bring -->
+        <div class="section">
+            <div class="section-title">
+                <span class="icon icon-blue">📋</span> What to Bring
+            </div>
+            <ul class="tip-list">
+                <li><span class="tip-bring">→</span> <strong>Valid National ID or Passport</strong></li>
+                <li><span class="tip-bring">→</span> <strong>This confirmation email</strong></li>
+                <li><span class="tip-bring">→</span> <strong>Your current medication list</strong></li>
+                <li><span class="tip-bring">→</span> <strong>Insurance card</strong> (if applicable)</li>
+                <li><span class="tip-bring">→</span> <strong>A trusted companion</strong> to accompany you after the procedure</li>
+            </ul>
+        </div>
+
+        <!-- After the Appointment -->
+        <div class="section">
+            <div class="section-title">
+                <span class="icon icon-amber">💡</span> After the Transfusion
+            </div>
+            <ul class="tip-list">
+                <li><span class="tip-check">✓</span> Rest in the recovery area for at least <strong>30 minutes</strong></li>
+                <li><span class="tip-check">✓</span> Watch for any reactions: fever, rash, chills, or breathing difficulty — report to staff immediately</li>
+                <li><span class="tip-check">✓</span> Keep hydrated and avoid heavy physical activity for the rest of the day</li>
+                <li><span class="tip-check">✓</span> Follow all post-procedure instructions given by the medical staff</li>
+                <li><span class="tip-warn">✗</span> Do not drive if you feel weak or unwell after the procedure</li>
+            </ul>
+        </div>
+
+        <!-- Note -->
+        <div class="note-box">
+            ⚠️ <strong>Important:</strong> A real person has volunteered to donate blood specifically for you. Please treat this appointment with the highest priority. If you must cancel, please reschedule as early as possible so the hospital can notify the donor in advance.
+        </div>
+
+        <!-- Reschedule -->
+        <div class="reschedule-section">
+            <p><strong>Need to reschedule or cancel?</strong><br>
+            Please reschedule as early as possible. The assigned donor needs advance notice to adjust their plans.</p>
+            <a href="{{rescheduleLink}}" class="reschedule-btn">Reschedule Appointment</a>
+        </div>
+
+        <!-- CTA -->
+        <div class="cta-center">
+            <a href="{{frontendUrl}}/dashboard" class="cta-btn">View in Dashboard</a>
+        </div>
+    </div>
+
+    <!-- Footer -->
+    <div class="footer">
+        <p><strong>MedBridge Team</strong></p>
+        <p>Connecting donors and patients — Cairo, Egypt</p>
+        <p style="margin-top:8px;">If you did not make this request, please contact us immediately.</p>
+        <p>&copy; 2026 MedBridge. All rights reserved.</p>
+    </div>
+
+</div>
+</div>
+</body>
+</html>

@@ -648,13 +648,17 @@ exports.reviewRequest = async (req, res) => {
             await NotificationService.sendEmail(
               patientUser.email,
               "Donor Found! 🎉 - MedBridge",
-              "appointmentConfirmation",
+              "donorAssigned",
               {
                 name: patientUser.firstName,
                 hospitalName: req.hospital.name,
                 appointmentDate: formatEgyptDate(appointmentDate),
                 appointmentTime: formatEgyptTime(appointmentDate),
                 hospitalAddress: req.hospital.address,
+                bloodType: receiveReq.bloodType,
+                donorName: donorUser ? `${donorUser.firstName} ${donorUser.lastName}` : "A compatible donor",
+                donorBloodType: donorUser?.bloodType || receiveReq.bloodType,
+                rescheduleLink: `${process.env.FRONTEND_URL || 'https://medbridgee.vercel.app'}/dashboard`,
                 frontendUrl: process.env.FRONTEND_URL || "https://medbridgee.vercel.app"
               }
             );
@@ -788,16 +792,22 @@ async function approveWithInventory(request, hospital, appointmentDate) {
   if (request.userId) {
     const patientUser = await User.findById(request.userId);
     if (patientUser && patientUser.email) {
+      const ReminderService = require('../services/reminder.service');
+      const rescheduleToken = ReminderService.generateRescheduleToken(transfusionAppointment._id);
+      const rescheduleLink = `${process.env.FRONTEND_URL || 'https://medbridgee.vercel.app'}/reschedule/${rescheduleToken}`;
+
       await NotificationService.sendEmail(
         patientUser.email,
-        "Transfusion Appointment Scheduled 🩸 - MedBridge",
-        "appointmentConfirmation",
+        "Transfusion Appointment Scheduled 🏥 - MedBridge",
+        "transfusionAppointment",
         {
           name: patientUser.firstName,
           hospitalName: hospital.name,
           appointmentDate: formatEgyptDate(appointmentDate),
           appointmentTime: formatEgyptTime(appointmentDate),
           hospitalAddress: hospital.address,
+          bloodType: request.bloodType,
+          rescheduleLink,
           frontendUrl: process.env.FRONTEND_URL || "https://medbridgee.vercel.app"
         }
       );
@@ -2108,13 +2118,17 @@ exports.assignDonorToReceiveRequest = async (req, res) => {
       await NotificationService.sendEmail(
         request.userId.email,
         "Donor Found & Appointment Scheduled! 🎉 - MedBridge",
-        "appointmentConfirmation",
+        "donorAssigned",
         {
           name: request.userId.firstName,
           hospitalName: req.hospital.name,
           appointmentDate: formatEgyptDate(appointmentDate),
           appointmentTime: formatEgyptTime(appointmentDate),
           hospitalAddress: req.hospital.address,
+          bloodType: request.bloodType,
+          donorName: `${donor.firstName} ${donor.lastName}`,
+          donorBloodType: donor.bloodType,
+          rescheduleLink: `${process.env.FRONTEND_URL || 'https://medbridgee.vercel.app'}/dashboard`,
           frontendUrl: process.env.FRONTEND_URL || "https://medbridgee.vercel.app"
         }
       );
