@@ -12,6 +12,20 @@ const { encryptPhone, decryptPhone } = require("../utils/encryption");
 const Notification = require("../models/notification.model");
 const MedicalReport = require("../models/medical-report.model");
 const blockchainService = require("../blockchain/blockchainService");
+const NotificationService = require("../services/notification.service");
+
+// Helper: send FCM push to a user by userId
+async function pushToUser(userId, title, body, data = {}) {
+  try {
+    const u = await User.findById(userId).select("fcmToken").lean();
+    if (u?.fcmToken) {
+      await NotificationService.sendPushNotification(u.fcmToken, title, body, data);
+    }
+  } catch (err) {
+    console.error("[FCM] pushToUser failed:", err.message);
+  }
+}
+
 const {
   getBloodDonateTo,
   getBloodReceiveFrom,
@@ -1309,6 +1323,7 @@ exports.acceptBloodBoardRequest = async (req, res) => {
         objective: `${req.user.firstName} has accepted your blood request! They will reach out or the hospital will schedule an appointment soon.`,
         requestId: request._id,
       });
+      await pushToUser(request.userId._id || request.userId, "Donor Accepted! 🩸", `${req.user.firstName} has accepted your blood request and will be in touch soon.`, { requestId: request._id.toString() });
     } else if (request.hospitalId) {
       // To Hospital (if request was made on behalf of patient)
       await Notification.create({
@@ -1324,6 +1339,7 @@ exports.acceptBloodBoardRequest = async (req, res) => {
       objective: `You have accepted to donate blood. Thank you for your kindness!`,
       requestId: request._id,
     });
+    await pushToUser(req.user._id, "Thank You! 🙏", "You've accepted to donate blood. Your kindness saves lives!", { requestId: request._id.toString() });
 
     res.json({
       status: "success",

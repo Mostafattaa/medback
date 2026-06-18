@@ -16,6 +16,18 @@ const NotificationService = require("../services/notification.service");
 const InventoryService = require("../services/inventory.service");
 const { decryptPhone } = require("../utils/encryption");
 
+// Helper: send FCM push to a user by userId (fetches fcmToken if not already available)
+async function pushToUser(userId, title, body, data = {}) {
+  try {
+    const u = await User.findById(userId).select("fcmToken").lean();
+    if (u?.fcmToken) {
+      await NotificationService.sendPushNotification(u.fcmToken, title, body, data);
+    }
+  } catch (err) {
+    console.error("[FCM] pushToUser failed:", err.message);
+  }
+}
+
 // Helper to format dates in Egypt Time for emails
 const formatEgyptDate = (date) => {
   return new Date(date).toLocaleDateString("en-US", {
@@ -739,6 +751,7 @@ exports.reviewRequest = async (req, res) => {
         objective: `Your ${type} request has been ${status} by ${req.hospital.name}.`,
         requestId: request._id,
       });
+      await pushToUser(targetUserId, `Request ${status}`, `Your ${type} request has been ${status} by ${req.hospital.name}.`, { requestId: request._id.toString() });
     }
 
     res.json(request);
@@ -903,6 +916,7 @@ async function approveWithAlert(request, hospital, radiusKm = 20) {
       objective: `Your blood request has been approved. ${hospital.name} is searching for ${request.bloodType} donors. You'll be notified when a donor is found.`,
       requestId: request._id,
     });
+    await pushToUser(request.userId, "Blood Request Approved 🩸", `${hospital.name} is searching for ${request.bloodType} donors for you.`, { requestId: request._id.toString() });
   }
 
   return {
@@ -1049,6 +1063,7 @@ exports.assignDonor = async (req, res) => {
       objective: `You have been matched as a blood donor by ${req.hospital.name}. Please confirm your availability.`,
       requestId: request._id,
     });
+    await pushToUser(donorId, "You've Been Matched! 🩸", `${req.hospital.name} has matched you as a blood donor. Please confirm your availability.`, { requestId: request._id.toString() });
 
     // Notify the requester (if different from donor)
     if (request.userId && request.userId.toString() !== donorId.toString()) {
@@ -1057,6 +1072,7 @@ exports.assignDonor = async (req, res) => {
         objective: `A donor has been matched to your blood request by ${req.hospital.name}.`,
         requestId: request._id,
       });
+      await pushToUser(request.userId, "Donor Found! 🎉", `${req.hospital.name} has matched a donor to your blood request.`, { requestId: request._id.toString() });
     }
 
     res.json({
@@ -1103,6 +1119,7 @@ exports.setUserAvailability = async (req, res) => {
       userId,
       objective: `Your donor status has been updated to "${statusLabel}" by ${req.hospital.name}.`,
     });
+    await pushToUser(userId, "Donor Status Updated", `Your status has been set to "${statusLabel}" by ${req.hospital.name}.`, {});
 
     res.json({ message: `Donor marked as ${statusLabel}`, user });
   } catch (error) {
@@ -1283,6 +1300,7 @@ exports.completeAppointment = async (req, res) => {
         objective: `Your appointment at ${hospital.name} was finalized, but donation was not completed. You remain available for future donations.`,
         appointmentId: appointment._id
       });
+      await pushToUser(appointment.userId, "Appointment Finalized", `Your appointment at ${hospital.name} was closed. Donation not completed — you remain available.`, { appointmentId: appointment._id.toString() });
 
       return res.status(200).json({
         status: "success",
@@ -1415,6 +1433,7 @@ exports.rescheduleAppointment = async (req, res) => {
       objective: `Your appointment has been rescheduled to ${new Date(date).toDateString()} by ${req.hospital.name}.`,
       appointmentId: appointment._id,
     });
+    await pushToUser(appointment.userId, "Appointment Rescheduled 📅", `Your appointment has been moved to ${new Date(date).toDateString()} by ${req.hospital.name}.`, { appointmentId: appointment._id.toString() });
 
     res.json(appointment);
   } catch (error) {
@@ -1445,6 +1464,7 @@ exports.cancelAppointment = async (req, res) => {
       objective: `Your appointment on ${new Date(appointment.date).toDateString()} has been cancelled by ${req.hospital.name}.`,
       appointmentId: appointment._id,
     });
+    await pushToUser(appointment.userId, "Appointment Cancelled ❌", `Your appointment on ${new Date(appointment.date).toDateString()} has been cancelled by ${req.hospital.name}.`, { appointmentId: appointment._id.toString() });
 
     res.json(appointment);
   } catch (error) {
