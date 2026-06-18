@@ -469,9 +469,9 @@ exports.resetPassword = async (req, res) => {
     if (!user) {
       return res.status(404).json({ message: "User not found" });
     }
-
-    user.password = newPassword;
-    await user.save();
+   user.password = newPassword;
+   user.markModified("password");
+   await user.save();
 
     await redis.del(`resetOtp:${email}`);
 
