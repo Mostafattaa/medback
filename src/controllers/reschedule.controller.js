@@ -177,6 +177,23 @@ exports.rescheduleAppointment = async (req, res) => {
         appointmentId: appointment._id,
         type: "reschedule_pending",
       });
+
+      // Confirmation email to user
+      if (user.email) {
+        await NotificationService.sendEmail(
+          user.email,
+          "Reschedule Request Submitted - MedBridge",
+          "rescheduleSubmitted",
+          {
+            firstName: user.firstName,
+            hospitalName: hospital?.name || "the hospital",
+            originalDate: new Date(originalDate).toDateString(),
+            requestedDate: parsedDate.toDateString(),
+            dashboardUrl: `${process.env.FRONTEND_URL || "https://medbridgee.vercel.app"}/appointments`,
+            frontendUrl: process.env.FRONTEND_URL || "https://medbridgee.vercel.app",
+          }
+        ).catch(err => console.error("[Reschedule] Confirmation email to user failed:", err.message));
+      }
     }
 
     res.json({
