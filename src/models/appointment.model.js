@@ -43,6 +43,13 @@ const appointmentSchema = new mongoose.Schema(
     lastDailyReminderDate: { type: Date, default: null }, // Track daily countdown email
     rescheduleCount: { type: Number, default: 0 },
     originalDate: { type: Date }, // Track if rescheduled
+    rescheduleStatus: {
+      type: String,
+      enum: ["none", "pending_review", "accepted", "hospital_proposed"],
+      default: "none"
+    },
+    requestedDate: { type: Date }, // User's requested reschedule date
+    hospitalProposedDate: { type: Date }, // Hospital's counter-proposal date
     receiveRequestId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "ReceiveRequest",

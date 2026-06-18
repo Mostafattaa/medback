@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Reschedule Confirmed - MedBridge</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      padding: 40px 20px;
+      min-height: 100vh;
+    }
+    .email-container {
+      max-width: 600px;
+      margin: 0 auto;
+      background: #ffffff;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+    }
+    .header {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      padding: 40px 30px;
+      text-align: center;
+      color: #ffffff;
+    }
+    .header h1 {
+      font-size: 28px;
+      font-weight: 700;
+      margin-bottom: 8px;
+      text-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+    }
+    .header p {
+      font-size: 16px;
+      opacity: 0.95;
+    }
+    .content {
+      padding: 40px 30px;
+    }
+    .greeting {
+      font-size: 20px;
+      font-weight: 600;
+      color: #1a202c;
+      margin-bottom: 20px;
+    }
+    .message {
+      font-size: 16px;
+      color: #4a5568;
+      line-height: 1.6;
+      margin-bottom: 30px;
+    }
+    .appointment-card {
+      background: linear-gradient(135deg, #f7fafc 0%, #edf2f7 100%);
+      border-left: 4px solid #667eea;
+      padding: 24px;
+      border-radius: 12px;
+      margin-bottom: 30px;
+    }
+    .appointment-card h3 {
+      font-size: 18px;
+      color: #2d3748;
+      margin-bottom: 16px;
+      font-weight: 600;
+    }
+    .detail-row {
+      display: flex;
+      align-items: center;
+      margin-bottom: 12px;
+      font-size: 15px;
+    }
+    .detail-row:last-child {
+      margin-bottom: 0;
+    }
+    .detail-label {
+      font-weight: 600;
+      color: #4a5568;
+      min-width: 100px;
+    }
+    .detail-value {
+      color: #2d3748;
+    }
+    .info-section {
+      background: #f7fafc;
+      padding: 24px;
+      border-radius: 12px;
+      margin-bottom: 24px;
+    }
+    .info-section h3 {
+      font-size: 16px;
+      font-weight: 600;
+      color: #2d3748;
+      margin-bottom: 12px;
+    }
+    .info-list {
+      list-style: none;
+      padding: 0;
+    }
+    .info-list li {
+      padding: 8px 0 8px 24px;
+      color: #4a5568;
+      font-size: 14px;
+      line-height: 1.5;
+      position: relative;
+    }
+    .info-list li:before {
+      content: "✓";
+      position: absolute;
+      left: 0;
+      color: #667eea;
+      font-weight: bold;
+    }
+    .button-container {
+      text-align: center;
+      margin: 30px 0;
+    }
+    .button {
+      display: inline-block;
+      padding: 16px 40px;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: #ffffff !important;
+      text-decoration: none;
+      border-radius: 12px;
+      font-weight: 600;
+      font-size: 16px;
+      box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
+      transition: all 0.3s ease;
+    }
+    .button:hover {
+      box-shadow: 0 6px 20px rgba(102, 126, 234, 0.6);
+      transform: translateY(-2px);
+    }
+    .footer {
+      background: #f7fafc;
+      padding: 30px;
+      text-align: center;
+      color: #718096;
+      font-size: 14px;
+      line-height: 1.6;
+    }
+    .footer a {
+      color: #667eea;
+      text-decoration: none;
+      font-weight: 600;
+    }
+    @media only screen and (max-width: 600px) {
+      body {
+        padding: 20px 10px;
+      }
+      .header {
+        padding: 30px 20px;
+      }
+      .header h1 {
+        font-size: 24px;
+      }
+      .content {
+        padding: 30px 20px;
+      }
+      .appointment-card, .info-section {
+        padding: 20px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="email-container">
+    <!-- Header -->
+    <div class="header">
+      <h1>✅ Reschedule Confirmed!</h1>
+      <p>Your new appointment date has been approved</p>
+    </div>
+
+    <!-- Content -->
+    <div class="content">
+      <p class="greeting">Hi {{firstName}},</p>
+      
+      <p class="message">
+        Great news! Your reschedule request has been approved by <strong>{{hospitalName}}</strong>. Your appointment has been successfully moved to the new date and time below.
+      </p>
+
+      <!-- Appointment Details -->
+      <div class="appointment-card">
+        <h3>📅 Your New Appointment</h3>
+        <div class="detail-row">
+          <span class="detail-label">Date:</span>
+          <span class="detail-value">{{appointmentDate}}</span>
+        </div>
+        <div class="detail-row">
+          <span class="detail-label">Time:</span>
+          <span class="detail-value">{{appointmentTime}}</span>
+        </div>
+        <div class="detail-row">
+          <span class="detail-label">Location:</span>
+          <span class="detail-value">{{hospitalName}}</span>
+        </div>
+        <div class="detail-row">
+          <span class="detail-label">Address:</span>
+          <span class="detail-value">{{hospitalAddress}}</span>
+        </div>
+      </div>
+
+      <!-- Preparation Tips -->
+      <div class="info-section">
+        <h3>🩺 How to Prepare</h3>
+        <ul class="info-list">
+          {{#each preparationTips}}
+          <li>{{this}}</li>
+          {{/each}}
+        </ul>
+      </div>
+
+      <!-- Items to Bring -->
+      <div class="info-section">
+        <h3>📋 What to Bring</h3>
+        <ul class="info-list">
+          {{#each itemsToBring}}
+          <li>{{this}}</li>
+          {{/each}}
+        </ul>
+      </div>
+
+      <!-- Reschedule Button -->
+      <div class="button-container">
+        <a href="{{rescheduleLink}}" class="button">Need to Reschedule Again?</a>
+      </div>
+
+      <p class="message" style="margin-top: 20px; font-size: 14px; color: #718096;">
+        <strong>Note:</strong> You can only reschedule once. If you need to make further changes, please contact the hospital directly.
+      </p>
+    </div>
+
+    <!-- Footer -->
+    <div class="footer">
+      <p>
+        Thank you for using <strong>MedBridge</strong> 🩸<br>
+        Connecting donors and saving lives, one appointment at a time.
+      </p>
+      <p style="margin-top: 16px;">
+        Questions? Visit <a href="{{frontendUrl}}/support">our support page</a> or reply to this email.
+      </p>
+    </div>
+  </div>
+</body>
+</html>

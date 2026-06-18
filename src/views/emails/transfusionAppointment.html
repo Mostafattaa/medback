@@ -6,45 +6,72 @@
     <title>Transfusion Appointment - MedBridge</title>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f4f6f9; color: #333; padding: 20px; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #e8f0f7; color: #333; padding: 24px; }
         .wrapper { max-width: 600px; margin: 0 auto; }
-        .container { background-color: #ffffff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 20px rgba(0,0,0,0.08); }
-        .header { background: linear-gradient(135deg, #0060a8 0%, #004e8c 100%); color: white; padding: 40px 30px; text-align: center; }
-        .header-logo { font-size: 28px; font-weight: 900; letter-spacing: 1px; margin-bottom: 10px; }
-        .header-badge { display: inline-block; background: rgba(255,255,255,0.2); border: 1px solid rgba(255,255,255,0.4); border-radius: 30px; padding: 6px 20px; font-size: 14px; font-weight: 600; letter-spacing: 0.5px; }
-        .confirmed-banner { background: #e8f4fd; border-bottom: 3px solid #0060a8; padding: 16px 30px; text-align: center; }
-        .confirmed-banner p { color: #0060a8; font-size: 15px; font-weight: 600; }
-        .content { padding: 30px; }
-        .greeting { font-size: 18px; color: #2c3e50; margin-bottom: 12px; font-weight: 600; }
-        .intro { color: #555; font-size: 15px; line-height: 1.7; margin-bottom: 24px; }
-        .appointment-box { background: #f0f7ff; border: 1px solid #b3d4f0; border-left: 5px solid #0060a8; border-radius: 10px; padding: 20px 24px; margin-bottom: 28px; }
-        .appointment-box h3 { color: #0060a8; font-size: 15px; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 14px; font-weight: 700; }
-        .detail-row { display: flex; align-items: flex-start; margin-bottom: 10px; font-size: 15px; }
+        .container { background-color: #ffffff; border-radius: 20px; overflow: hidden; box-shadow: 0 8px 32px rgba(0,60,108,0.12); }
+
+        /* Header */
+        .header { background: linear-gradient(135deg, #0060a8 0%, #003f7a 100%); color: white; padding: 44px 32px 36px; text-align: center; }
+        .header-icon { font-size: 44px; margin-bottom: 12px; display: block; }
+        .header-logo { font-size: 26px; font-weight: 900; letter-spacing: 1.5px; margin-bottom: 14px; color: #ffffff; }
+        .header-badge { display: inline-block; background: rgba(255,255,255,0.18); border: 1.5px solid rgba(255,255,255,0.45); border-radius: 30px; padding: 7px 22px; font-size: 13px; font-weight: 700; letter-spacing: 0.8px; color: #ffffff; }
+
+        /* Banner */
+        .confirmed-banner { background: linear-gradient(90deg, #e8f4fd 0%, #d0eafd 100%); border-bottom: 3px solid #0060a8; padding: 16px 30px; text-align: center; }
+        .confirmed-banner p { color: #004a87; font-size: 15px; font-weight: 700; }
+
+        /* Content */
+        .content { padding: 32px 30px; }
+        .greeting { font-size: 18px; color: #1a2e40; margin-bottom: 12px; font-weight: 700; }
+        .intro { color: #556; font-size: 15px; line-height: 1.8; margin-bottom: 28px; }
+
+        /* Appointment box */
+        .appointment-box { background: linear-gradient(135deg, #f0f7ff 0%, #e4f0fb 100%); border: 1px solid #9dc4e8; border-left: 5px solid #0060a8; border-radius: 12px; padding: 22px 26px; margin-bottom: 28px; }
+        .appointment-box h3 { color: #004a87; font-size: 13px; text-transform: uppercase; letter-spacing: 1.2px; margin-bottom: 16px; font-weight: 800; }
+        .detail-row { display: flex; align-items: flex-start; margin-bottom: 11px; font-size: 14px; }
         .detail-row:last-child { margin-bottom: 0; }
-        .detail-label { font-weight: 600; color: #666; min-width: 130px; flex-shrink: 0; }
-        .detail-value { color: #333; }
-        .fulfillment-badge { display: inline-block; background: #0060a8; color: white; border-radius: 30px; padding: 5px 16px; font-size: 13px; font-weight: 700; letter-spacing: 0.3px; }
+        .detail-label { font-weight: 700; color: #5a7a9a; min-width: 130px; flex-shrink: 0; }
+        .detail-value { color: #1a2e40; font-weight: 600; }
+        .fulfillment-badge { display: inline-block; background: #0060a8; color: #ffffff; border-radius: 20px; padding: 4px 14px; font-size: 12px; font-weight: 800; letter-spacing: 0.3px; }
+
+        /* Section */
         .section { margin-bottom: 26px; }
-        .section-title { font-size: 16px; font-weight: 700; color: #2c3e50; margin-bottom: 14px; display: flex; align-items: center; gap: 8px; }
-        .section-title .icon { width: 28px; height: 28px; border-radius: 50%; background: #0060a8; color: white; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; flex-shrink: 0; }
-        .section-title .icon-green { background: #27ae60; }
-        .section-title .icon-amber { background: #f39c12; }
+        .section-title { font-size: 15px; font-weight: 800; color: #1a2e40; margin-bottom: 14px; display: flex; align-items: center; gap: 10px; }
+        .icon-circle { width: 30px; height: 30px; border-radius: 50%; color: white; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; flex-shrink: 0; }
+        .icon-blue   { background: #0060a8; }
+        .icon-green  { background: #1e8449; }
+        .icon-amber  { background: #d68910; }
+
+        /* Tip list */
         .tip-list { list-style: none; padding: 0; }
-        .tip-list li { display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; border-radius: 8px; font-size: 14px; color: #444; line-height: 1.5; margin-bottom: 6px; background: #f8f9fa; border: 1px solid #eee; }
+        .tip-list li { display: flex; align-items: flex-start; gap: 10px; padding: 11px 14px; border-radius: 10px; font-size: 14px; color: #3a4a5a; line-height: 1.6; margin-bottom: 6px; background: #f5f8fc; border: 1px solid #dde8f2; }
         .tip-list li:last-child { margin-bottom: 0; }
-        .tip-check { color: #27ae60; font-weight: bold; font-size: 16px; flex-shrink: 0; margin-top: 1px; }
-        .tip-warn  { color: #e67e22; font-weight: bold; font-size: 16px; flex-shrink: 0; margin-top: 1px; }
-        .tip-bring { color: #0060a8; font-weight: bold; font-size: 16px; flex-shrink: 0; margin-top: 1px; }
-        .note-box { background: #fffbea; border: 1px solid #f5e287; border-left: 4px solid #f39c12; border-radius: 8px; padding: 14px 18px; font-size: 13px; color: #7d5f00; line-height: 1.6; margin-bottom: 26px; }
-        .reschedule-section { background: #f0f4ff; border: 1px dashed #a0b4e8; border-radius: 10px; padding: 22px; text-align: center; margin-bottom: 26px; }
-        .reschedule-section p { color: #555; font-size: 14px; margin-bottom: 14px; }
-        .reschedule-btn { display: inline-block; background: #3498db; color: white; padding: 12px 30px; text-decoration: none; border-radius: 30px; font-weight: 700; font-size: 14px; }
+        .tip-check { color: #1e8449; font-weight: 900; font-size: 15px; flex-shrink: 0; margin-top: 1px; }
+        .tip-warn  { color: #c0392b; font-weight: 900; font-size: 15px; flex-shrink: 0; margin-top: 1px; }
+        .tip-bring { color: #0060a8; font-weight: 900; font-size: 15px; flex-shrink: 0; margin-top: 1px; }
+
+        /* Note box */
+        .note-box { background: #fef9e7; border: 1px solid #f9e07a; border-left: 4px solid #d4ac0d; border-radius: 10px; padding: 14px 18px; font-size: 13px; color: #6e4f00; line-height: 1.7; margin-bottom: 28px; }
+
+        /* Reschedule */
+        .reschedule-section { background: linear-gradient(135deg, #eef3ff 0%, #e4ecff 100%); border: 1.5px dashed #8eaae8; border-radius: 12px; padding: 24px; text-align: center; margin-bottom: 28px; }
+        .reschedule-section p { color: #3a4a6a; font-size: 14px; margin-bottom: 16px; line-height: 1.6; }
+        .reschedule-btn { display: inline-block; background: #1565c0; color: #ffffff !important; padding: 13px 32px; text-decoration: none; border-radius: 30px; font-weight: 800; font-size: 14px; letter-spacing: 0.3px; }
+
+        /* CTA */
         .cta-center { text-align: center; margin-bottom: 4px; }
-        .cta-btn { display: inline-block; background: #0060a8; color: white; padding: 13px 32px; text-decoration: none; border-radius: 30px; font-weight: 700; font-size: 15px; }
-        .footer { background: #f8f9fa; border-top: 1px solid #eee; padding: 22px 30px; text-align: center; }
-        .footer p { font-size: 12px; color: #999; margin-bottom: 4px; }
-        .footer strong { color: #555; }
-        @media only screen and (max-width: 600px) { body { padding: 10px; } .content { padding: 20px; } }
+        .cta-btn { display: inline-block; background: #0060a8; color: #ffffff !important; padding: 14px 36px; text-decoration: none; border-radius: 30px; font-weight: 800; font-size: 15px; letter-spacing: 0.4px; }
+
+        /* Footer */
+        .footer { background: #f0f4f8; border-top: 1px solid #dce6f0; padding: 24px 30px; text-align: center; }
+        .footer p { font-size: 12px; color: #8a9ab0; margin-bottom: 4px; }
+        .footer strong { color: #4a6080; }
+
+        @media only screen and (max-width: 600px) {
+            body { padding: 10px; }
+            .content { padding: 20px; }
+            .header { padding: 30px 20px; }
+        }
     </style>
 </head>
 <body>
@@ -53,13 +80,14 @@
 
     <!-- Header -->
     <div class="header">
-        <div class="header-logo">🏥 MedBridge</div>
+        <span class="header-icon">🏥</span>
+        <div class="header-logo">MedBridge</div>
         <div class="header-badge">Blood Request Approved ✓</div>
     </div>
 
-    <!-- Confirmed Banner -->
+    <!-- Banner -->
     <div class="confirmed-banner">
-        <p>✅ Your blood receive request has been approved — a transfusion appointment has been scheduled!</p>
+        <p>✅ Your blood request has been approved — a transfusion appointment has been scheduled!</p>
     </div>
 
     <!-- Content -->
@@ -68,7 +96,7 @@
         <p class="intro">
             Great news! Your blood request has been reviewed and approved by <strong>{{hospitalName}}</strong>.
             The blood will be provided directly from the hospital's inventory. A transfusion appointment
-            has been scheduled for you — please review the details below.
+            has been scheduled for you — please review the details and instructions below carefully.
         </p>
 
         <!-- Appointment Details -->
@@ -100,26 +128,26 @@
             </div>
         </div>
 
-        <!-- What to Do Before -->
+        <!-- Before Appointment -->
         <div class="section">
             <div class="section-title">
-                <span class="icon">✓</span> Before Your Appointment
+                <span class="icon-circle icon-blue">✓</span> Before Your Appointment
             </div>
             <ul class="tip-list">
                 <li><span class="tip-check">✓</span> <strong>Confirm your identity documents:</strong> Bring your National ID or Passport for hospital check-in</li>
                 <li><span class="tip-check">✓</span> <strong>Eat a light meal beforehand</strong> — do not arrive on an empty stomach</li>
                 <li><span class="tip-check">✓</span> <strong>Stay hydrated:</strong> Drink water before and after the procedure</li>
-                <li><span class="tip-check">✓</span> <strong>Bring a family member or companion</strong> if possible for support and transport</li>
-                <li><span class="tip-check">✓</span> <strong>Get enough rest</strong> the night before</li>
+                <li><span class="tip-check">✓</span> <strong>Bring a companion</strong> — a family member or friend for support and transport</li>
+                <li><span class="tip-check">✓</span> <strong>Get enough rest</strong> the night before your appointment</li>
                 <li><span class="tip-warn">✗</span> <strong>Do not take aspirin or blood thinners</strong> without consulting your doctor first</li>
-                <li><span class="tip-warn">✗</span> <strong>Do not miss the appointment</strong> — the blood has been reserved specifically for you</li>
+                <li><span class="tip-warn">✗</span> <strong>Do not miss the appointment</strong> — the blood has been reserved specifically for you from the hospital stock</li>
             </ul>
         </div>
 
         <!-- What to Bring -->
         <div class="section">
             <div class="section-title">
-                <span class="icon icon-green">📋</span> What to Bring
+                <span class="icon-circle icon-green">📋</span> What to Bring
             </div>
             <ul class="tip-list">
                 <li><span class="tip-bring">→</span> <strong>Valid National ID or Passport</strong> — required for hospital admission</li>
@@ -130,14 +158,14 @@
             </ul>
         </div>
 
-        <!-- After the Transfusion -->
+        <!-- After Transfusion -->
         <div class="section">
             <div class="section-title">
-                <span class="icon icon-amber">💡</span> After the Transfusion
+                <span class="icon-circle icon-amber">💡</span> After the Transfusion
             </div>
             <ul class="tip-list">
                 <li><span class="tip-check">✓</span> Rest in the recovery area for <strong>at least 30 minutes</strong> after completion</li>
-                <li><span class="tip-check">✓</span> Watch for any signs of reaction: fever, chills, rash, or difficulty breathing — report immediately</li>
+                <li><span class="tip-check">✓</span> Watch for any signs of reaction: fever, chills, rash, or difficulty breathing — report immediately to staff</li>
                 <li><span class="tip-check">✓</span> Drink fluids and avoid heavy physical activity for the rest of the day</li>
                 <li><span class="tip-check">✓</span> Follow all post-transfusion instructions given by the hospital staff</li>
                 <li><span class="tip-warn">✗</span> Do not drive yourself home if you feel weak or lightheaded after the procedure</li>
@@ -147,20 +175,20 @@
         <!-- Important Note -->
         <div class="note-box">
             ⚠️ <strong>Important:</strong> The blood has been reserved from the hospital's inventory specifically for your appointment.
-            If you need to cancel, please do so as early as possible so the blood can be allocated to another patient in need.
-            Contact the hospital directly or reschedule through the MedBridge platform.
+            If you need to cancel, please do so as early as possible so the blood can be reallocated to another patient in need.
+            Contact the hospital directly or use the reschedule link below.
         </div>
 
         <!-- Reschedule -->
         <div class="reschedule-section">
             <p><strong>Need to reschedule or cancel?</strong><br>
-            If your situation changes, please reschedule or cancel as early as possible. The hospital needs notice to manage their blood inventory.</p>
-            <a href="{{rescheduleLink}}" class="reschedule-btn">Reschedule Appointment</a>
+            If your situation changes, please reschedule as early as possible. The hospital needs advance notice to manage their blood inventory.</p>
+            <a href="{{rescheduleLink}}" class="reschedule-btn">📅 Reschedule Appointment</a>
         </div>
 
         <!-- Dashboard CTA -->
         <div class="cta-center">
-            <a href="{{frontendUrl}}/dashboard" class="cta-btn">View in Dashboard</a>
+            <a href="{{frontendUrl}}/dashboard" class="cta-btn">View in Dashboard →</a>
         </div>
     </div>
 
@@ -169,7 +197,7 @@
         <p><strong>MedBridge Team</strong></p>
         <p>Connecting patients with lifesaving blood — Cairo, Egypt</p>
         <p style="margin-top:8px;">If you did not make this request, please contact us immediately.</p>
-        <p>&copy; 2026 MedBridge. All rights reserved.</p>
+        <p style="margin-top:6px;">&copy; 2026 MedBridge. All rights reserved.</p>
     </div>
 
 </div>

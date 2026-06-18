@@ -2178,3 +2178,209 @@ exports.getEligiblePatientsForDonation = async (req, res) => {
     res.status(500).json({ message: error.message });
   }
 };
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// RESCHEDULE REVIEW
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * @desc  Get all pending reschedule requests for hospital
+ * @route GET /api/hospitals/reschedule-requests
+ * @access Protected (Hospital)
+ */
+exports.getPendingReschedules = async (req, res) => {
+  try {
+    const appointments = await Appointment.find({
+      scheduledBy: req.hospital._id,
+      rescheduleStatus: "pending_review",
+    })
+      .populate("userId", "firstName lastName email phone")
+      .sort({ updatedAt: -1 });
+
+    res.json({
+      success: true,
+      count: appointments.length,
+      appointments,
+    });
+  } catch (error) {
+    console.error("[Hospital] getPendingReschedules error:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * @desc  Accept reschedule request
+ * @route POST /api/hospitals/reschedule-requests/:appointmentId/accept
+ * @access Protected (Hospital)
+ */
+exports.acceptReschedule = async (req, res) => {
+  try {
+    const { appointmentId } = req.params;
+
+    const appointment = await Appointment.findOne({
+      _id: appointmentId,
+      scheduledBy: req.hospital._id,
+      rescheduleStatus: "pending_review",
+    })
+      .populate("userId", "firstName lastName email")
+      .populate("scheduledBy", "name address");
+
+    if (!appointment) {
+      return res.status(404).json({
+        success: false,
+        message: "Reschedule request not found or already processed",
+      });
+    }
+
+    // Apply the reschedule
+    appointment.date = appointment.requestedDate;
+    appointment.rescheduleStatus = "accepted";
+    appointment.status = "Scheduled";
+    appointment.remindersSent = { twentyFourHour: false, twoHour: false };
+    appointment.lastDailyReminderDate = null;
+    await appointment.save();
+
+    const user = appointment.userId;
+    const hospital = appointment.scheduledBy;
+
+    // Send confirmation email to user
+    if (user?.email) {
+      try {
+        const ReminderService = require("../services/reminder.service");
+        const rescheduleToken = ReminderService.generateRescheduleToken(appointment._id);
+        const rescheduleLink = `${process.env.FRONTEND_URL || "https://medbridgee.vercel.app"}/reschedule/${rescheduleToken}`;
+
+        await NotificationService.sendEmail(
+          user.email,
+          `Reschedule Approved - ${formatEgyptDate(appointment.date)}`,
+          "rescheduleConfirmed",
+          {
+            firstName: user.firstName,
+            hospitalName: hospital?.name || "the hospital",
+            appointmentDate: formatEgyptDate(appointment.date),
+            appointmentTime: formatEgyptTime(appointment.date),
+            hospitalAddress: hospital?.address || "",
+            rescheduleLink,
+            preparationTips: ReminderService.getPreparationTips(),
+            itemsToBring: ReminderService.getItemsToBring(),
+          }
+        );
+      } catch (emailError) {
+        console.error("[Hospital] Reschedule confirmation email failed:", emailError.message);
+      }
+    }
+
+    // In-app notification
+    if (user?._id) {
+      await Notification.create({
+        userId: user._id,
+        objective: `Your reschedule request has been approved! Your new appointment is on ${new Date(appointment.date).toDateString()} at ${hospital?.name || "the hospital"}.`,
+        appointmentId: appointment._id,
+        type: "reschedule_approved",
+      });
+    }
+
+    res.json({
+      success: true,
+      message: "Reschedule request accepted successfully",
+      appointment,
+    });
+  } catch (error) {
+    console.error("[Hospital] acceptReschedule error:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * @desc  Propose alternative reschedule date
+ * @route POST /api/hospitals/reschedule-requests/:appointmentId/propose
+ * @access Protected (Hospital)
+ */
+exports.proposeReschedule = async (req, res) => {
+  try {
+    const { appointmentId } = req.params;
+    const { proposedDate } = req.body;
+
+    if (!proposedDate) {
+      return res.status(400).json({
+        success: false,
+        message: "proposedDate is required",
+      });
+    }
+
+    const parsedDate = new Date(proposedDate);
+    if (isNaN(parsedDate.getTime()) || parsedDate <= new Date()) {
+      return res.status(400).json({
+        success: false,
+        message: "Proposed date must be valid and in the future",
+      });
+    }
+
+    const appointment = await Appointment.findOne({
+      _id: appointmentId,
+      scheduledBy: req.hospital._id,
+      rescheduleStatus: "pending_review",
+    })
+      .populate("userId", "firstName lastName email")
+      .populate("scheduledBy", "name address");
+
+    if (!appointment) {
+      return res.status(404).json({
+        success: false,
+        message: "Reschedule request not found or already processed",
+      });
+    }
+
+    // Store hospital's proposed date
+    appointment.hospitalProposedDate = parsedDate;
+    appointment.rescheduleStatus = "hospital_proposed";
+    await appointment.save();
+
+    const user = appointment.userId;
+    const hospital = appointment.scheduledBy;
+
+    // Send email with hospital's proposed date
+    if (user?.email) {
+      try {
+        await NotificationService.sendEmail(
+          user.email,
+          `Alternative Date Proposed - ${formatEgyptDate(parsedDate)}`,
+          "rescheduleProposed",
+          {
+            firstName: user.firstName,
+            hospitalName: hospital?.name || "the hospital",
+            requestedDate: formatEgyptDate(appointment.requestedDate),
+            requestedTime: formatEgyptTime(appointment.requestedDate),
+            proposedDate: formatEgyptDate(parsedDate),
+            proposedTime: formatEgyptTime(parsedDate),
+            hospitalAddress: hospital?.address || "",
+            hospitalPhone: hospital?.phone || "",
+            contactLink: `${process.env.FRONTEND_URL || "https://medbridgee.vercel.app"}/dashboard`,
+          }
+        );
+      } catch (emailError) {
+        console.error("[Hospital] Reschedule proposal email failed:", emailError.message);
+      }
+    }
+
+    // In-app notification
+    if (user?._id) {
+      await Notification.create({
+        userId: user._id,
+        objective: `${hospital?.name || "The hospital"} has proposed an alternative date: ${new Date(parsedDate).toDateString()}. Please contact them to confirm.`,
+        appointmentId: appointment._id,
+        type: "reschedule_proposed",
+      });
+    }
+
+    res.json({
+      success: true,
+      message: "Alternative date proposed successfully",
+      appointment,
+    });
+  } catch (error) {
+    console.error("[Hospital] proposeReschedule error:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+};

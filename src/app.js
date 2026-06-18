@@ -23,24 +23,14 @@ const { blockchainInstance } = require("./blockchain/blockchain");
 // Local: http://localhost:5000
 
 const globalLimiter = rateLimit({
-  max: 500,                        // 500 req per IP per hour (was 100 — too tight)
+  max: 100,
   windowMs: 60 * 60 * 1000,
   message: "Too many requests from this IP, please try again in an hour!",
-  skip: (req) => process.env.NODE_ENV === "development", // skip in dev
 });
-
-const loginLimiter = rateLimit({
-  max: 20,                         // 20 login attempts per 15 min per IP
-  windowMs: 15 * 60 * 1000,
-  message: "Too many login attempts, please try again after 15 minutes",
-  skip: (req) => process.env.NODE_ENV === "development",
-});
-
 const authLimiter = rateLimit({
   max: 5,
   windowMs: 15 * 60 * 1000,
   message: "Too many password reset attempts, please try again after 15 minutes",
-  skip: (req) => process.env.NODE_ENV === "development",
 });
 
 const app = express();
@@ -117,8 +107,6 @@ app.use(cors(corsOptions));
 
 // limits
 app.use("/api", globalLimiter);
-app.use("/api/user/login", loginLimiter);
-app.use("/api/hospital/login", loginLimiter);
 app.use("/api/user/forgot-password", authLimiter);
 app.use("/api/user/reset-password", authLimiter);
 

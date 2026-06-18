@@ -134,76 +134,47 @@ exports.rescheduleAppointment = async (req, res) => {
       });
     }
 
-    // Store original date and update
+    // Store original date and set status to pending review (requires hospital approval)
     const originalDate = appointment.date;
-    appointment.originalDate = originalDate;
-    appointment.date = parsedDate;
+    if (!appointment.originalDate) {
+      appointment.originalDate = originalDate;
+    }
+    appointment.requestedDate = parsedDate; // Store user's requested date
+    appointment.rescheduleStatus = "pending_review"; // Wait for hospital approval
     appointment.rescheduleCount += 1;
-    appointment.status = "Scheduled";
-    // Reset reminder flags so new reminders will be sent
-    appointment.remindersSent = { twentyFourHour: false, twoHour: false };
     await appointment.save();
 
     const user = appointment.userId;
     const hospital = appointment.scheduledBy;
 
-    // Send confirmation email to donor
-    if (user?.email) {
-      try {
-        const formattedNewDate = parsedDate.toLocaleDateString("en-US", {
-          weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "Africa/Cairo"
-        });
-        const formattedNewTime = parsedDate.toLocaleTimeString("en-US", {
-          hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Africa/Cairo"
-        });
-
-        await NotificationService.sendEmailWithPreferences(
-          user._id,
-          user.email,
-          `Appointment Rescheduled - ${formattedNewDate}`,
-          "appointmentReminder",
-          {
-            firstName: user.firstName,
-            appointmentDate: formattedNewDate,
-            appointmentTime: formattedNewTime,
-            hospitalName: hospital?.name || "the hospital",
-            hospitalAddress: hospital?.address || "",
-            rescheduleLink: "#",
-            preparationTips: ReminderService.getPreparationTips(),
-            itemsToBring: ReminderService.getItemsToBring(),
-          }
-        );
-      } catch (emailError) {
-        console.error("[RescheduleController] Confirmation email failed:", emailError.message);
-      }
-    }
-
-    // Notify hospital
+    // Notify hospital about pending reschedule request
     if (hospital?._id) {
       await Notification.create({
         hospitalId: hospital._id,
-        objective: `Appointment rescheduled by donor from ${new Date(originalDate).toDateString()} to ${parsedDate.toDateString()}.`,
+        objective: `Reschedule request from ${user.firstName} ${user.lastName}: ${new Date(originalDate).toDateString()} → ${parsedDate.toDateString()}. Review pending.`,
         appointmentId: appointment._id,
+        type: "reschedule_request",
       });
     }
 
-    // In-app notification for donor
+    // In-app notification for user confirming request was submitted
     if (user?._id) {
       await Notification.create({
         userId: user._id,
-        objective: `Your appointment has been rescheduled to ${parsedDate.toDateString()} at ${hospital?.name || "the hospital"}.`,
+        objective: `Your reschedule request for ${parsedDate.toDateString()} has been submitted to ${hospital?.name || "the hospital"}. You will be notified once reviewed.`,
         appointmentId: appointment._id,
-        type: "reminder",
+        type: "reschedule_pending",
       });
     }
 
     res.json({
       success: true,
-      message: "Appointment rescheduled successfully",
+      message: "Reschedule request submitted successfully. Awaiting hospital review.",
       appointment: {
         _id: appointment._id,
-        newDate: appointment.date,
+        requestedDate: appointment.requestedDate,
         originalDate,
+        rescheduleStatus: appointment.rescheduleStatus,
         hospital: { name: hospital?.name, address: hospital?.address },
       },
     });

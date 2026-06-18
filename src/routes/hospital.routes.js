@@ -64,6 +64,11 @@ const {
 
   // Password
   changePasswordHospital,
+
+  // Reschedule Review
+  getPendingReschedules,
+  acceptReschedule,
+  proposeReschedule,
 } = require("../controllers/hospital.controller");
 
 
@@ -126,6 +131,11 @@ router.post(
 router.patch("/appointments/:id/complete", completeAppointment);
 router.patch("/appointments/:id/reschedule", rescheduleAppointment);
 router.patch("/appointments/:id/cancel", cancelAppointment);
+
+// Reschedule Review
+router.get("/reschedule-requests", getPendingReschedules);
+router.post("/reschedule-requests/:appointmentId/accept", acceptReschedule);
+router.post("/reschedule-requests/:appointmentId/propose", proposeReschedule);
 
 // Donation history
 router.get("/donations/history", getDonationHistory);
