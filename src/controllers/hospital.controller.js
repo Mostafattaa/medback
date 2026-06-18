@@ -2223,8 +2223,8 @@ exports.acceptReschedule = async (req, res) => {
       scheduledBy: req.hospital._id,
       rescheduleStatus: "pending_review",
     })
-      .populate("userId", "firstName lastName email")
-      .populate("scheduledBy", "name address");
+      .populate("userId", "firstName lastName email fcmToken")
+      .populate("scheduledBy", "name address phone");
 
     if (!appointment) {
       return res.status(404).json({
@@ -2271,7 +2271,7 @@ exports.acceptReschedule = async (req, res) => {
       }
     }
 
-    // In-app notification
+    // In-app notification to user
     if (user?._id) {
       await Notification.create({
         userId: user._id,
@@ -2279,7 +2279,25 @@ exports.acceptReschedule = async (req, res) => {
         appointmentId: appointment._id,
         type: "reschedule_approved",
       });
+
+      // Push notification to user
+      if (user.fcmToken) {
+        await NotificationService.sendPushNotification(
+          user.fcmToken,
+          "Reschedule Approved ✅",
+          `Your appointment has been moved to ${new Date(appointment.date).toDateString()} at ${hospital?.name || "the hospital"}.`,
+          { appointmentId: appointment._id.toString(), type: "reschedule_approved" }
+        ).catch(err => console.error("[Hospital] FCM push to user failed:", err.message));
+      }
     }
+
+    // In-app notification back to hospital confirming action
+    await Notification.create({
+      hospitalId: req.hospital._id,
+      objective: `You accepted the reschedule request from ${user?.firstName} ${user?.lastName}. New date: ${new Date(appointment.date).toDateString()}.`,
+      appointmentId: appointment._id,
+      type: "reschedule_accepted",
+    });
 
     res.json({
       success: true,
@@ -2322,8 +2340,8 @@ exports.proposeReschedule = async (req, res) => {
       scheduledBy: req.hospital._id,
       rescheduleStatus: "pending_review",
     })
-      .populate("userId", "firstName lastName email")
-      .populate("scheduledBy", "name address");
+      .populate("userId", "firstName lastName email fcmToken")
+      .populate("scheduledBy", "name address phone");
 
     if (!appointment) {
       return res.status(404).json({
@@ -2357,6 +2375,7 @@ exports.proposeReschedule = async (req, res) => {
             hospitalAddress: hospital?.address || "",
             hospitalPhone: hospital?.phone || "",
             contactLink: `${process.env.FRONTEND_URL || "https://medbridgee.vercel.app"}/dashboard`,
+            frontendUrl: process.env.FRONTEND_URL || "https://medbridgee.vercel.app",
           }
         );
       } catch (emailError) {
@@ -2364,7 +2383,7 @@ exports.proposeReschedule = async (req, res) => {
       }
     }
 
-    // In-app notification
+    // In-app notification to user
     if (user?._id) {
       await Notification.create({
         userId: user._id,
@@ -2372,7 +2391,25 @@ exports.proposeReschedule = async (req, res) => {
         appointmentId: appointment._id,
         type: "reschedule_proposed",
       });
+
+      // Push notification to user
+      if (user.fcmToken) {
+        await NotificationService.sendPushNotification(
+          user.fcmToken,
+          "New Date Proposed 📅",
+          `${hospital?.name || "The hospital"} proposed ${new Date(parsedDate).toDateString()} as an alternative. Check your email for details.`,
+          { appointmentId: appointment._id.toString(), type: "reschedule_proposed" }
+        ).catch(err => console.error("[Hospital] FCM push to user failed:", err.message));
+      }
     }
+
+    // In-app notification back to hospital confirming action
+    await Notification.create({
+      hospitalId: req.hospital._id,
+      objective: `You proposed ${new Date(parsedDate).toDateString()} as an alternative date for ${user?.firstName} ${user?.lastName}. Awaiting their confirmation.`,
+      appointmentId: appointment._id,
+      type: "reschedule_proposed",
+    });
 
     res.json({
       success: true,
