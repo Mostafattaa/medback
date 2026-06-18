@@ -107,7 +107,7 @@ exports.rescheduleAppointment = async (req, res) => {
 
     const appointment = await Appointment.findById(tokenResult.appointmentId)
       .populate("userId", "firstName lastName email fcmToken")
-      .populate("scheduledBy", "name address");
+      .populate("scheduledBy", "name address email fcmToken");
 
     if (!appointment) {
       return res.status(404).json({
@@ -155,6 +155,32 @@ exports.rescheduleAppointment = async (req, res) => {
         appointmentId: appointment._id,
         type: "reschedule_request",
       });
+
+      // Push notification to hospital
+      if (hospital.fcmToken) {
+        await NotificationService.sendPushNotification(
+          hospital.fcmToken,
+          "New Reschedule Request",
+          `${user.firstName} ${user.lastName} wants to reschedule from ${new Date(originalDate).toDateString()} to ${parsedDate.toDateString()}`,
+          { appointmentId: appointment._id.toString(), type: "reschedule_request" }
+        ).catch(err => console.error("[Reschedule] FCM push to hospital failed:", err.message));
+      }
+
+      // Email notification to hospital
+      if (hospital.email) {
+        await NotificationService.sendEmail(
+          hospital.email,
+          `Reschedule Request - ${user.firstName} ${user.lastName}`,
+          "rescheduleRequest",
+          {
+            hospitalName: hospital.name,
+            userName: `${user.firstName} ${user.lastName}`,
+            originalDate: new Date(originalDate).toDateString(),
+            requestedDate: parsedDate.toDateString(),
+            dashboardUrl: process.env.HOSPITAL_FRONTEND_URL || process.env.FRONTEND_URL || "https://medbridgee.vercel.app",
+          }
+        ).catch(err => console.error("[Reschedule] Email to hospital failed:", err.message));
+      }
     }
 
     // In-app notification for user confirming request was submitted

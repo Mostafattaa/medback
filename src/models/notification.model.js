@@ -32,7 +32,7 @@ const notificationSchema = new mongoose.Schema(
     // NEW FIELDS for priority automation features
     type: {
       type: String,
-      enum: ["reminder", "eligibility", "urgent", "inventory", "general"],
+      enum: ["reminder", "eligibility", "urgent", "inventory", "general", "reschedule_request", "reschedule_pending", "reschedule_accepted", "reschedule_proposed"],
       default: "general"
     },
     metadata: { type: mongoose.Schema.Types.Mixed } // Flexible data storage
