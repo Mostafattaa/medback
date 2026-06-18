@@ -2,15 +2,18 @@ paths:
   /api/reschedule/{token}:
     get:
       tags: [Public Reschedule]
-      summary: Get appointment details for rescheduling
-      description: Retrieve appointment information using a secure 48-hour token sent via email.
+      summary: Get appointment details for rescheduling (no login required)
+      description: |
+        Retrieve appointment information using a secure token sent via email.
+        This is a public endpoint — the user does NOT need to be logged in.
+        Returns an error if the token is invalid, expired, or the appointment has already been rescheduled once.
       parameters:
         - in: path
           name: token
           required: true
           schema:
             type: string
-            description: Secure JWT token for rescheduling
+          description: Secure JWT token from the reschedule link in the appointment email
       responses:
         "200":
           description: Appointment details retrieved successfully
@@ -19,6 +22,7 @@ paths:
               schema:
                 type: object
                 properties:
+                  success: { type: boolean }
                   appointment:
                     type: object
                     properties:
@@ -26,48 +30,108 @@ paths:
                       date: { type: string, format: date-time }
                       status: { type: string }
                       donationType: { type: string }
-                  hospital:
+                      rescheduleCount: { type: integer }
+                      canReschedule: { type: boolean }
+                      hospital:
+                        type: object
+                        properties:
+                          name: { type: string }
+                          address: { type: string }
+                          phone: { type: string }
+        "400":
+          description: Invalid or expired token / appointment already rescheduled once
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean, example: false }
+                  error:
                     type: object
                     properties:
-                      name: { type: string }
-                      address: { type: string }
-        "400":
-          description: Invalid or expired token
+                      code:
+                        type: string
+                        enum: [INVALID_TOKEN, CANCELLED, RESCHEDULE_LIMIT]
+                      message: { type: string }
         "404":
           description: Appointment not found
-    
+
     post:
       tags: [Public Reschedule]
-      summary: Reschedule an appointment using a token
-      description: Update the date and time of an appointment. The time should be provided in the user's local context (e.g., Egypt Time).
+      summary: Submit a reschedule request (no login required)
+      description: |
+        Submits a reschedule request for hospital review. This does NOT immediately change
+        the appointment date. The flow is:
+
+        1. User submits preferred date via this endpoint
+        2. Appointment rescheduleStatus → "pending_review"
+        3. Hospital is notified (in-app + FCM push)
+        4. User receives a confirmation email and in-app notification
+        5. Hospital reviews and either:
+           - Accepts → POST /api/hospital/reschedule-requests/{id}/accept
+           - Proposes alternative → POST /api/hospital/reschedule-requests/{id}/propose
+
+        Only one reschedule request is allowed per appointment (rescheduleCount limit = 1).
       parameters:
         - in: path
           name: token
           required: true
           schema:
             type: string
+          description: Secure JWT token from the reschedule email link
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [date]
+              required: [newDate]
               properties:
-                date:
+                newDate:
                   type: string
                   format: date-time
-                  example: "2026-05-20T14:30:00Z"
-                  description: New appointment date and time.
+                  example: "2026-07-20T10:00:00Z"
+                  description: The user's preferred new appointment date (must be in the future)
       responses:
         "200":
-          description: Appointment rescheduled successfully
+          description: Reschedule request submitted — awaiting hospital review
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  message: { type: string }
-                  appointment: { type: object }
+                  success: { type: boolean, example: true }
+                  message:
+                    type: string
+                    example: "Reschedule request submitted successfully. Awaiting hospital review."
+                  appointment:
+                    type: object
+                    properties:
+                      _id: { type: string }
+                      requestedDate: { type: string, format: date-time }
+                      originalDate: { type: string, format: date-time }
+                      rescheduleStatus:
+                        type: string
+                        enum: [pending_review]
+                      hospital:
+                        type: object
+                        properties:
+                          name: { type: string }
+                          address: { type: string }
         "400":
-          description: Invalid date or expired token
+          description: Missing/invalid date, expired token, or reschedule limit reached
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean, example: false }
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                        enum: [MISSING_DATE, INVALID_TOKEN, INVALID_DATE, RESCHEDULE_LIMIT, CANCELLED]
+                      message: { type: string }
+        "404":
+          description: Appointment not found
