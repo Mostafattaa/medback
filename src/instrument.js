@@ -6,7 +6,7 @@ try {
   const { nodeProfilingIntegration } = require("@sentry/profiling-node");
   integrations.push(nodeProfilingIntegration());
 } catch (e) {
-  console.warn("Sentry profiling-node failed to load. Profiling will be disabled.");
+  console.warn("Sentry  profiling-node failed to load. Profiling will be disabled.");
 }
 
 if (process.env.SENTRY_DSN) {
