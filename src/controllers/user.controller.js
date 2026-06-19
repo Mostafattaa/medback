@@ -33,7 +33,7 @@ const {
   isBloodCompatible,
 } = require("../utils/compatibility");
 const { cloudinary } = require("../middleware/upload.middleware");
-const NotificationService = require("../services/notification.service");
+//const NotificationService = require("../services/notification.service");
 const TokenBlocklist = require("../models/token-blocklist.model");
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -35,6 +35,42 @@ const authLimiter = rateLimit({
 
 const app = express();
 
+// ─────────────────────────────────────────────────────────────────────────────
+// CORS — MUST be the very first middleware.
+// If anything (DB connect, sanitization, etc.) runs before this and throws or
+// returns early, the response goes out with NO CORS headers at all.
+// ─────────────────────────────────────────────────────────────────────────────
+const corsOptions = {
+  origin: function (origin, callback) {
+    if (!origin) return callback(null, true);
+    const allowedOrigins = process.env.ALLOWED_ORIGINS
+      ? process.env.ALLOWED_ORIGINS.split(",").map((o) => o.trim())
+      : [
+          "http://localhost:3000",
+          "http://localhost:3001",
+          "http://localhost:5173",
+          "https://medbackk.vercel.app",
+          "https://medbridgee.vercel.app",
+        ];
+    if (allowedOrigins.indexOf(origin) !== -1 || process.env.NODE_ENV === "development") {
+      callback(null, true);
+    } else {
+      console.warn(`Blocked by CORS: ${origin}`);
+      callback(null, false);
+    }
+  },
+  credentials: true,
+  optionsSuccessStatus: 200,
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With"],
+  exposedHeaders: ["Content-Range", "X-Content-Range"],
+  maxAge: 86400,
+};
+
+app.use(cors(corsOptions));
+// Explicit preflight handler (Express 5 requires a regex, not "*")
+app.options(/.*/, cors(corsOptions));
+
 app.use(morgan('combined', { 
   stream: { write: (message) => logger.info(message.trim()) } 
 }));
@@ -74,36 +110,6 @@ app.use(async (req, res, next) => {
   }
   next();
 });
-
-// CORS Configuration
-const corsOptions = {
-  origin: function (origin, callback) {
-    if (!origin) return callback(null, true);
-    const allowedOrigins = process.env.ALLOWED_ORIGINS
-      ? process.env.ALLOWED_ORIGINS.split(",").map((o) => o.trim())
-      : [
-          "http://localhost:3000",
-          "http://localhost:3001",
-          "http://localhost:5173",
-          "https://medbackk.vercel.app",
-          "https://medbridgee.vercel.app",
-        ];
-    if (allowedOrigins.indexOf(origin) !== -1 || process.env.NODE_ENV === "development") {
-      callback(null, true);
-    } else {
-      console.warn(`Blocked by CORS: ${origin}`);
-      callback(null, false);
-    }
-  },
-  credentials: true,
-  optionsSuccessStatus: 200,
-  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-  allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With"],
-  exposedHeaders: ["Content-Range", "X-Content-Range"],
-  maxAge: 86400,
-};
-
-app.use(cors(corsOptions));
 
 // limits
 app.use("/api", globalLimiter);
@@ -285,21 +291,21 @@ async function startServer() {
 
     if (process.env.VERCEL !== "1") {
       try {
-        await rabbitMQ.connect(); 
-        startNotificationConsumer(); // Restored
+        await rabbitMQ.connect();
+        startNotificationConsumer();
         await startEmergencyConsumer();
         await startInventoryConsumer();
         await startAppointmentConsumer();
         await startEligibilityConsumer();
         console.log("✔ RabbitMQ and Consumers are ready");
       } catch (mqErr) {
-        console.error("⚠ RabbitMQ initialization skipped/failed:", mqErr.message);
+        console.warn("⚠ RabbitMQ unavailable, consumers skipped:", mqErr.message);
       }
     }
 
     app.listen(PORT, () => {
       console.log(`🚀 Server running on port ${PORT}`);
-      
+
       // Run Scheduler and Route Count after server starts
       const SchedulerService = require("./services/scheduler.service");
       SchedulerService.initializeJobs();
@@ -325,6 +331,24 @@ async function startServer() {
   }
 }
 
-startServer();
+// ─────────────────────────────────────────────────────────────────────────────
+// CRITICAL: Vercel serverless functions import this file via `require` and
+// handle the Express `app` directly — they never call app.listen() themselves,
+// and there is no long-running process or "port" to bind to.
+//
+// Previously, startServer() (which calls app.listen(), connectDB(), and
+// blockchainInstance.initialize() outside of any request) ran unconditionally
+// on every `require()` of this file — including every time Vercel imports it
+// for a cold start. If app.listen() throws in that environment, OR if
+// connectDB() / blockchainInstance.initialize() fail or are slow, the entire
+// serverless function invocation crashes before a single request is handled —
+// which is exactly what FUNCTION_INVOCATION_FAILED looks like.
+//
+// Locally (npm run start / npm run start:dev) process.env.VERCEL is not set,
+// so startServer() still runs normally and app.listen() still works as before.
+// ─────────────────────────────────────────────────────────────────────────────
+if (process.env.VERCEL !== "1") {
+  startServer();
+}
 
 module.exports = app;
