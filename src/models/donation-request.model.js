@@ -35,6 +35,11 @@ const donationRequestSchema = new mongoose.Schema(
       default: "Pending",
     },
 
+    hospitalId: {                         
+  type: mongoose.Schema.Types.ObjectId,
+  ref: "Hospital",
+   },
+
     // Hospital that reviewed this request
     reviewedBy: {
       type: mongoose.Schema.Types.ObjectId,

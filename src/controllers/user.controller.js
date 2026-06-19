@@ -599,7 +599,17 @@ exports.makeRequest = async (req, res) => {
       ...req.body,
       userId: req.user._id,
     });
-
+     //nearest hospital 
+     if (!newRequest.hospitalId && newRequest.location?.coordinates?.length === 2) {
+      try {
+        const BroadcastService = require("../services/broadcast.service");
+        const nearby = await BroadcastService.findNearbyHospitals(newRequest.location, 20);
+        if (nearby.length > 0) newRequest.hospitalId = nearby[0]._id;
+      } catch (geoError) {
+        console.error("[makeRequest] Nearest hospital assignment failed:", geoError.message);
+      }
+    }
+    
     // Record on blockchain
     const { txHash, blockIndex } =
       await blockchainService.recordDonationRequest(newRequest);
