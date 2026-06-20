@@ -937,45 +937,51 @@ async function approveWithAlert(request, hospital, radiusKm = 20) {
 // @query   ?bloodType=A+  &maxDistanceKm=20  &lat=30.06  &lng=31.24
 exports.getMatchedDonors = async (req, res) => {
   try {
-    const { bloodType, maxDistanceKm = 30, lat, lng } = req.query;
+    const { bloodType, maxDistanceKm = 30 } = req.query;
+    let { lat, lng } = req.query;
 
-    // Base filter: available donors
-    let userFilter = { isAvailable: true, role: "User" };
-
-    // ── Geo filter ────────────────────────────────────────────────────────
-    // If hospital location and donor lat/lng are provided, use $near.
-    // Falls back to no geo-filter if coordinates are missing.
-    const hasGeo = lat && lng;
-    if (hasGeo) {
-      userFilter.location = {
-        $near: {
-          $geometry: {
-            type: "Point",
-            coordinates: [parseFloat(lng), parseFloat(lat)],
-          },
-          $maxDistance: parseFloat(maxDistanceKm) * 1000, // metres
-        },
-      };
+    // Default to hospital's own location if not provided by frontend
+    if ((!lat || !lng) && req.hospital.location?.coordinates?.length === 2) {
+      [lng, lat] = req.hospital.location.coordinates; // GeoJSON: [lng, lat]
     }
 
-    // Fetch candidate users
-    const candidateUsers = await User.find(userFilter).select(
-      "firstName lastName email phone age gender location isAvailable",
-    );
+    const hasGeo = !!(lat && lng);
+
+    // Fetch candidate users — geo-sorted with real distance if hasGeo
+    let candidateUsers;
+    if (hasGeo) {
+      candidateUsers = await User.aggregate([
+        {
+          $geoNear: {
+            near: { type: "Point", coordinates: [parseFloat(lng), parseFloat(lat)] },
+            distanceField: "distanceMeters",
+            maxDistance: parseFloat(maxDistanceKm) * 1000, // metres
+            spherical: true,
+            query: { isAvailable: true, role: "User" },
+          },
+        },
+        {
+          $project: {
+            firstName: 1, lastName: 1, email: 1, phone: 1,
+            age: 1, gender: 1, location: 1, isAvailable: 1,
+            distanceKm: { $divide: ["$distanceMeters", 1000] },
+          },
+        },
+      ]);
+    } else {
+      candidateUsers = await User.find({ isAvailable: true, role: "User" })
+        .select("firstName lastName email phone age gender location isAvailable")
+        .lean();
+    }
 
     // Join with MedicalRecord to get blood type + eligibility
     const userIds = candidateUsers.map((u) => u._id);
-    
-    // Build medical record filter
+
     let medicalFilter = { userId: { $in: userIds }, bloodEligible: true };
-    
-    // If bloodType specified, filter by compatible types
     if (bloodType) {
       const compatibleTypes = getBloodReceiveFrom(bloodType);
       if (!compatibleTypes.length) {
-        return res
-          .status(400)
-          .json({ message: `Unknown blood type: ${bloodType}` });
+        return res.status(400).json({ message: `Unknown blood type: ${bloodType}` });
       }
       medicalFilter.bloodType = { $in: compatibleTypes };
     }
@@ -984,11 +990,9 @@ exports.getMatchedDonors = async (req, res) => {
       "userId bloodType bloodEligible nextBloodEligibleDate"
     );
 
-    const eligibleUserIds = new Set(
-      eligibleRecords.map((r) => r.userId.toString()),
-    );
+    const eligibleUserIds = new Set(eligibleRecords.map((r) => r.userId.toString()));
 
-    // Merge user + medical data
+    // Merge — order preserved from candidateUsers (already nearest-first if hasGeo)
     const matchedDonors = candidateUsers
       .filter((u) => eligibleUserIds.has(u._id.toString()))
       .map((u) => {
@@ -1007,6 +1011,7 @@ exports.getMatchedDonors = async (req, res) => {
           phone,
           location: u.location,
           isAvailable: u.isAvailable,
+          distanceKm: hasGeo ? Math.round(u.distanceKm * 10) / 10 : null,  // ← جديد
           bloodType: record?.bloodType,
           bloodEligible: record?.bloodEligible,
           nextBloodEligibleDate: record?.nextBloodEligibleDate,
