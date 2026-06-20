@@ -1628,10 +1628,17 @@ exports.getHospitalAppointments = async (req, res) => {
       scheduledBy: req.hospital._id,
     })
       .populate("userId", "firstName lastName email phone bloodType dateOfBirth")
+      .populate({
+        path: "receiveRequestId",
+        populate: [
+          { path: "userId", select: "firstName lastName email phone bloodType dateOfBirth" },
+          { path: "donorId", select: "firstName lastName email phone bloodType dateOfBirth" }
+        ]
+      })
       .sort({ date: -1 })
       .lean();
 
-    const decrypted = appointments.map((apt) => {
+    let decrypted = appointments.map((apt) => {
       if (apt.userId && apt.userId.phone) {
         try {
           apt.userId.phone = decryptPhone(apt.userId.phone);
@@ -1639,7 +1646,23 @@ exports.getHospitalAppointments = async (req, res) => {
           // Keep encrypted if decryption fails
         }
       }
+      if (apt.receiveRequestId) {
+        if (apt.receiveRequestId.userId && apt.receiveRequestId.userId.phone) {
+          try { apt.receiveRequestId.userId.phone = decryptPhone(apt.receiveRequestId.userId.phone); } catch (e) {}
+        }
+        if (apt.receiveRequestId.donorId && apt.receiveRequestId.donorId.phone) {
+          try { apt.receiveRequestId.donorId.phone = decryptPhone(apt.receiveRequestId.donorId.phone); } catch (e) {}
+        }
+      }
       return apt;
+    });
+
+    // Filter out patient's separate appointment if it's a matched donation
+    decrypted = decrypted.filter(apt => {
+      if (apt.donationType === "none" && apt.receiveRequestId && apt.receiveRequestId.donorId) {
+        return false;
+      }
+      return true;
     });
 
     // Enrich with blood type from MedicalRecord (User.bloodType may be empty)
