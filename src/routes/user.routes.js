@@ -31,6 +31,7 @@ const {
   // Donation Requests
   makeRequest,
   respondToDonationRequest,
+  updateDonationRequest, 
 
   // Receive Requests
   makeReceiveRequest,
@@ -116,11 +117,13 @@ router.get("/dashboard", getDashboardStats);
 
 // Donation Requests
 router.post("/make-request", isUser, makeRequest);
+router.put("/donation-request/:id", isUser, updateDonationRequest); 
 router.patch(
   "/requests/donation/:id/respond",
   isUser,
   respondToDonationRequest,
 );
+
 
 // Receive Requests
 router.post("/receive-request", isUser, makeReceiveRequest);

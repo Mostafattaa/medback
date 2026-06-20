@@ -609,7 +609,7 @@ exports.makeRequest = async (req, res) => {
         console.error("[makeRequest] Nearest hospital assignment failed:", geoError.message);
       }
     }
-    
+
     // Record on blockchain
     const { txHash, blockIndex } =
       await blockchainService.recordDonationRequest(newRequest);
@@ -618,6 +618,34 @@ exports.makeRequest = async (req, res) => {
     await newRequest.save();
 
     res.status(201).json(newRequest);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+};
+// @desc    Update own donation request (only if still Pending)
+// @route   PUT /api/user/donation-request/:id
+exports.updateDonationRequest = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const request = await DonationRequest.findOne({ _id: id, userId: req.user._id });
+
+    if (!request) {
+      return res.status(404).json({ message: "Request not found or does not belong to you" });
+    }
+
+    if (request.status !== "Pending") {
+      return res.status(400).json({
+        message: `Cannot edit a request with status '${request.status}'`,
+      });
+    }
+
+    const allowedUpdates = ["bloodType", "location", "notes"]; 
+    allowedUpdates.forEach((field) => {
+      if (req.body[field] !== undefined) request[field] = req.body[field];
+    });
+    await request.save();
+
+    res.json(request);
   } catch (error) {
     res.status(400).json({ message: error.message });
   }
