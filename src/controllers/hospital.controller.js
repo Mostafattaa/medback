@@ -1953,7 +1953,6 @@ exports.getEligibleRequestsForDonor = async (req, res) => {
     const cacheKey = `eligible_requests:${donorId}`;
 
     const cachedData = await redis.get(cacheKey);
-
     if (cachedData) {
       console.log(`🚀 Redis: Returning cached requests for donor ${donorId}`);
       return res.status(200).json(JSON.parse(cachedData));
@@ -1961,6 +1960,7 @@ exports.getEligibleRequestsForDonor = async (req, res) => {
 
     console.log(`🐢 MongoDB: Fetching fresh data for donor ${donorId}`);
 
+    const donorUser = await User.findById(donorId).select("location");
     const medicalRecord = await MedicalRecord.findOne({ userId: donorId });
     if (!medicalRecord) {
       return res.status(404).json({ message: "Donor medical record not found" });
@@ -1970,19 +1970,50 @@ exports.getEligibleRequestsForDonor = async (req, res) => {
     const { getBloodDonateTo } = require("../utils/compatibility");
     const compatibleBloodTypes = getBloodDonateTo(donorBloodType);
 
-    const raw = await ReceiveRequest.find({
-      status: "Pending",
-      bloodType: { $in: compatibleBloodTypes },
-    })
-      .populate("userId", "firstName lastName email phone")
-      .populate("hospitalId", "name")
-      .sort({ isUrgent: -1, createdAt: -1 });
+    const hasGeo = donorUser?.location?.coordinates?.length === 2;
+
+    let raw;
+    if (hasGeo) {
+      // Geo-sorted: nearest request to the donor first, urgent requests prioritized
+      const geoResults = await ReceiveRequest.aggregate([
+        {
+          $geoNear: {
+            near: donorUser.location,
+            distanceField: "distanceMeters",
+            spherical: true,
+            query: {
+              status: "Pending",
+              bloodType: { $in: compatibleBloodTypes },
+            },
+          },
+        },
+        { $sort: { isUrgent: -1, distanceMeters: 1 } },
+      ]);
+
+      // Re-populate since aggregate doesn't run Mongoose populate
+      raw = await ReceiveRequest.populate(geoResults, [
+        { path: "userId", select: "firstName lastName email phone" },
+        { path: "hospitalId", select: "name" },
+      ]);
+    } else {
+      raw = await ReceiveRequest.find({
+        status: "Pending",
+        bloodType: { $in: compatibleBloodTypes },
+      })
+        .populate("userId", "firstName lastName email phone")
+        .populate("hospitalId", "name")
+        .sort({ isUrgent: -1, createdAt: -1 })
+        .lean();
+    }
 
     const eligibleRequests = raw.map(r => {
-      const obj = r.toObject();
+      const obj = r.toObject ? r.toObject() : r;
       if (obj.userId?.phone) {
         try { obj.userId.phone = decryptPhone(obj.userId.phone); }
         catch { obj.userId.phone = "N/A"; }
+      }
+      if (hasGeo && obj.distanceMeters != null) {
+        obj.distanceKm = Math.round((obj.distanceMeters / 1000) * 10) / 10;  // ← جديد
       }
       return obj;
     });
@@ -1990,9 +2021,10 @@ exports.getEligibleRequestsForDonor = async (req, res) => {
     const finalResponse = {
       donorBloodType,
       compatibleBloodTypes,
+      geoFiltered: hasGeo,           
       count: eligibleRequests.length,
       requests: eligibleRequests,
-      source: "database" 
+      source: "database"
     };
 
     await redis.set(cacheKey, JSON.stringify(finalResponse), "EX", 120);
