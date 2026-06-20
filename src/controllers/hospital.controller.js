@@ -597,7 +597,8 @@ exports.reviewRequest = async (req, res) => {
           notes: `Matched donation for patient request #${receiveReq.receiveId}`,
           status: "Scheduled",
           scheduledBy: req.hospital._id,
-          donationType: "blood"
+          donationType: "blood",
+          receiveRequestId: receiveReq._id
         });
 
         // 4. Create Appointment for Patient (if patient is a user)
@@ -608,7 +609,8 @@ exports.reviewRequest = async (req, res) => {
             notes: `Transfusion from matched donor #${request.requestId}`,
             status: "Scheduled",
             scheduledBy: req.hospital._id,
-            donationType: "blood"
+            donationType: "none",
+            receiveRequestId: receiveReq._id
           });
         }
 
@@ -1240,72 +1242,84 @@ exports.completeAppointment = async (req, res) => {
       });
     }
 
-    // ─── TRANSFUSION APPOINTMENT (receive request fulfilled via inventory) ───
-    // Detected by the presence of receiveRequestId on the appointment.
-    if (appointment.receiveRequestId) {
-      // Mark appointment completed
-      appointment.status = "Completed";
-      await appointment.save();
-
-      // Load the linked receive request to get blood type
-      const receiveReq = await ReceiveRequest.findById(appointment.receiveRequestId);
-      if (!receiveReq) {
-        return res.status(404).json({
-          status: "fail",
-          message: "Linked receive request not found"
-        });
-      }
-
-      const { bloodType } = receiveReq;
-
-      // Deduct 1 bag from inventory directly (synchronous, reliable)
-      try {
-        await BloodInventory.findOneAndUpdate(
-          { hospitalId: hospital._id, bloodType },
-          { $inc: { availableBags: -1 }, $set: { lastUpdate: Date.now() } },
-          { new: true }
-        );
-        console.log(`[completeAppointment] ✅ Inventory -1 ${bloodType} for hospital ${hospital._id} (transfusion completed)`);
-      } catch (invErr) {
-        console.error(`[completeAppointment] ❌ Inventory deduction failed:`, invErr.message);
-      }
-
-      // Fire RabbitMQ REMOVE so threshold checks / alerts still run
-      await rabbitMQ.sendToQueue(rabbitMQ.queues.INVENTORY, {
-        hospitalId: hospital._id,
-        bloodType,
-        action: "REMOVE",
-        quantity: 1,
-      });
-
-      // Mark receive request completed
-      receiveReq.status = "Completed";
-      await receiveReq.save();
-
-      return res.status(200).json({
-        status: "success",
-        message: "Transfusion appointment completed. Inventory deducted.",
-        data: { appointment, receiveRequest: receiveReq }
-      });
-    }
-    // ─── END TRANSFUSION BRANCH ─────────────────────────────────────────────
-
-    // 2. Determine donation type & fetch donor medical record
+    // Determine requested donationType
     const donationType = req.body.donationType || appointment.donationType || "blood";
 
-    // 2.5 Handle failed checkup / aborted donation (donation isn't done)
-    if (donationType === "none") {
+    // ─────────────────────────────────────────────────────────────────────────────
+    // CASE C: FAILED MATCHED DONATION (Donor Checkup Failed)
+    // Trigger: donationType sent is "none", appointment belongs to a donor for a match
+    // ─────────────────────────────────────────────────────────────────────────────
+    if (donationType === "none" && appointment.receiveRequestId && appointment.donationType !== "none") {
       appointment.status = "Cancelled";
       appointment.donationType = "none";
       await appointment.save();
 
-      // Notify the donor with an in-app notification
+      // Reset the Receive Request back to the pool
+      const receiveReq = await ReceiveRequest.findById(appointment.receiveRequestId);
+      if (receiveReq) {
+        receiveReq.status = "Approved"; // Back to approved pool
+        receiveReq.donorId = null;
+        receiveReq.matchedDonationRequest = null;
+        await receiveReq.save();
+
+        // Cancel the patient's appointment since this specific donor fell through
+        if (receiveReq.userId) {
+          await Appointment.findOneAndUpdate(
+            { receiveRequestId: receiveReq._id, userId: receiveReq.userId, status: "Scheduled" },
+            { status: "Cancelled", notes: "Matched donor was unable to complete the donation. Finding a new match." }
+          );
+
+          // Notify the patient
+          await Notification.create({
+            userId: receiveReq.userId,
+            objective: `Unfortunately, the matched donor for your blood request was unable to proceed. The hospital is assigning a new donor.`,
+            requestId: receiveReq._id
+          });
+          await pushToUser(receiveReq.userId, "Match Update", "Your matched donor could not proceed. We are finding a new match for you.", { requestId: receiveReq._id.toString() });
+          
+          const patientUser = await User.findById(receiveReq.userId);
+          if (patientUser && patientUser.email) {
+            await NotificationService.sendEmail(patientUser.email, "Update on your Blood Request", "appointmentConfirmation", { // Fallback template
+              name: patientUser.firstName,
+              hospitalName: hospital.name,
+              appointmentDate: "N/A",
+              appointmentTime: "N/A",
+              hospitalAddress: hospital.address,
+              rescheduleLink: process.env.FRONTEND_URL || "https://medbridgee.vercel.app",
+              frontendUrl: process.env.FRONTEND_URL || "https://medbridgee.vercel.app"
+            });
+          }
+        }
+      }
+
+      // Notify the donor
       await Notification.create({
         userId: appointment.userId,
-        objective: `Your appointment at ${hospital.name} was finalized, but donation was not completed. You remain available for future donations.`,
+        objective: `Your appointment at ${hospital.name} was finalized as 'Not Done'. You remain available for future donations.`,
         appointmentId: appointment._id
       });
-      await pushToUser(appointment.userId, "Appointment Finalized", `Your appointment at ${hospital.name} was closed. Donation not completed — you remain available.`, { appointmentId: appointment._id.toString() });
+      await pushToUser(appointment.userId, "Appointment Finalized", `Your appointment at ${hospital.name} was closed. Donation not completed.`, { appointmentId: appointment._id.toString() });
+
+      return res.status(200).json({
+        status: "success",
+        message: "Appointment finalized as Donation Not Done. Receive request returned to pending pool.",
+        data: { appointment }
+      });
+    }
+
+    // 2.5 General Failed Checkup / Aborted Donation (Inventory Donation)
+    if (donationType === "none" && appointment.donationType !== "none") {
+      appointment.status = "Cancelled";
+      appointment.donationType = "none";
+      await appointment.save();
+
+      // Notify the donor
+      await Notification.create({
+        userId: appointment.userId,
+        objective: `Your appointment at ${hospital.name} was finalized, but donation was not completed. You remain available.`,
+        appointmentId: appointment._id
+      });
+      await pushToUser(appointment.userId, "Appointment Finalized", `Your appointment at ${hospital.name} was closed. Donation not completed.`, { appointmentId: appointment._id.toString() });
 
       return res.status(200).json({
         status: "success",
@@ -1314,9 +1328,92 @@ exports.completeAppointment = async (req, res) => {
       });
     }
 
+    // ─────────────────────────────────────────────────────────────────────────────
+    // CASE A: TRANSFUSION FROM INVENTORY (Patient Receiving Blood)
+    // Trigger: Original appointment donationType is "none"
+    // ─────────────────────────────────────────────────────────────────────────────
+    if (appointment.donationType === "none" && appointment.receiveRequestId) {
+      // Sub-case: Hospital marked it as "not done" (patient could not receive transfusion)
+      if (req.body.abort === true) {
+        appointment.status = "Cancelled";
+        appointment.notes = (appointment.notes || "") + " | Transfusion was not completed.";
+        await appointment.save();
+
+        await Notification.create({
+          userId: appointment.userId,
+          objective: `Your transfusion appointment at ${hospital.name} was marked as not completed. Please contact the hospital for further assistance.`,
+          appointmentId: appointment._id
+        });
+        await pushToUser(appointment.userId, "Transfusion Update", `Your transfusion appointment at ${hospital.name} was not completed. Please contact them.`, { appointmentId: appointment._id.toString() });
+
+        return res.status(200).json({
+          status: "success",
+          message: "Transfusion appointment marked as not completed.",
+          data: { appointment }
+        });
+      }
+
+      const receiveReq = await ReceiveRequest.findById(appointment.receiveRequestId);
+      if (!receiveReq) return res.status(404).json({ status: "fail", message: "Linked receive request not found" });
+
+      if (receiveReq.donorId) {
+         return res.status(400).json({ 
+           status: "fail", 
+           message: "This is a matched donation. Please mark the DONOR'S appointment as completed to finalize the transfusion for both users." 
+         });
+      }
+
+      appointment.status = "Completed";
+      await appointment.save();
+
+      const { bloodType } = receiveReq;
+
+      // Deduct inventory
+      try {
+        await BloodInventory.findOneAndUpdate(
+          { hospitalId: hospital._id, bloodType },
+          { $inc: { availableBags: -1 }, $set: { lastUpdate: Date.now() } },
+          { new: true }
+        );
+      } catch (invErr) {
+        console.error(`[completeAppointment] ❌ Inventory deduction failed:`, invErr.message);
+      }
+
+      await rabbitMQ.sendToQueue(rabbitMQ.queues.INVENTORY, {
+        hospitalId: hospital._id, bloodType, action: "REMOVE", quantity: 1,
+      });
+
+      receiveReq.status = "Completed";
+      await receiveReq.save();
+      
+      // Email Patient
+      const patientUser = await User.findById(appointment.userId);
+      if (patientUser && patientUser.email) {
+        await NotificationService.sendEmail(patientUser.email, "Transfusion Completed", "appointmentConfirmation", {
+          name: patientUser.firstName,
+          hospitalName: hospital.name,
+          appointmentDate: "Today",
+          appointmentTime: "Now",
+          hospitalAddress: hospital.address,
+          rescheduleLink: process.env.FRONTEND_URL || "https://medbridgee.vercel.app",
+          frontendUrl: process.env.FRONTEND_URL || "https://medbridgee.vercel.app"
+        });
+      }
+
+      return res.status(200).json({
+        status: "success",
+        message: "Transfusion appointment completed. Inventory deducted.",
+        data: { appointment, receiveRequest: receiveReq }
+      });
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────────
+    // CASE B: DIRECT MATCHED DONATION & CASE D: INVENTORY DONATION
+    // (Both are Donor Appointments where donationType is "blood" or "plasma")
+    // ─────────────────────────────────────────────────────────────────────────────
     const record = await MedicalRecord.findOne({ userId: appointment.userId });
 
-    // 3. Strict Eligibility Validation (Matches original requirements)
+    // 3. Strict Eligibility Validation
     if (record) {
       if (donationType === "blood" && !record.bloodEligible) {
         return res.status(400).json({ status: "fail", message: "Donor is not eligible for blood donation" });
@@ -1326,7 +1423,7 @@ exports.completeAppointment = async (req, res) => {
       }
     }
 
-    // 4. Blockchain Recording (Requirement 13.7 implementation)
+    // 4. Blockchain Recording
     let blockchainTxHash = null;
     let blockIndex = null;
     try {
@@ -1353,16 +1450,14 @@ exports.completeAppointment = async (req, res) => {
     if (blockIndex !== null) appointment.blockIndex = blockIndex;
     await appointment.save();
 
-    // 6. Direct User Availability Update (Your specific requirement)
-    // For blood donations: mark donor unavailable (Rest period logic)
-    // For plasma donations: donor can still be available (Shorter wait)
+    // 6. Direct User Availability Update
     const userUpdates = { lastDonationDate: new Date() };
     if (donationType === "blood") {
       userUpdates.isAvailable = false; 
     }
     await User.findByIdAndUpdate(appointment.userId, userUpdates);
 
-    // 7. Medical Record Logic (Triggering internal calculations)
+    // 7. Medical Record Logic
     if (record) {
       if (donationType === "plasma") {
         await record.recordPlasmaDonation();
@@ -1371,24 +1466,54 @@ exports.completeAppointment = async (req, res) => {
       }
     }
 
-    // 7.5 Direct Inventory Update — synchronous, no queue dependency.
-    // This ensures inventory is ALWAYS updated even if RabbitMQ is unavailable.
-    if (record && record.bloodType && record.bloodType !== "unknown") {
-      try {
-        await BloodInventory.findOneAndUpdate(
-          { hospitalId: hospital._id, bloodType: record.bloodType },
-          { $inc: { availableBags: 1 }, $set: { lastUpdate: Date.now() } },
-          { new: true, upsert: true }
-        );
-        console.log(`[completeAppointment] ✅ Inventory +1 ${record.bloodType} for hospital ${hospital._id}`);
-      } catch (inventoryErr) {
-        console.error(`[completeAppointment] ❌ Direct inventory update failed:`, inventoryErr.message);
+    // ─────────────────────────────────────────────────────────────────────────────
+    // Differentiate between Case B and Case D for Inventory & Completing Patient
+    // ─────────────────────────────────────────────────────────────────────────────
+    if (appointment.receiveRequestId) {
+      // CASE B: Direct Matched Donation (Donor -> Patient)
+      // DO NOT touch inventory.
+      const receiveReq = await ReceiveRequest.findById(appointment.receiveRequestId);
+      if (receiveReq) {
+        receiveReq.status = "Completed";
+        await receiveReq.save();
+        
+        // Auto-complete the patient's appointment
+        if (receiveReq.userId) {
+          await Appointment.findOneAndUpdate(
+            { receiveRequestId: receiveReq._id, userId: receiveReq.userId, status: "Scheduled" },
+            { status: "Completed", notes: "Transfusion completed via matched donor." }
+          );
+
+          // Email Patient
+          const patientUser = await User.findById(receiveReq.userId);
+          if (patientUser && patientUser.email) {
+            await NotificationService.sendEmail(patientUser.email, "Transfusion Completed", "appointmentConfirmation", {
+              name: patientUser.firstName,
+              hospitalName: hospital.name,
+              appointmentDate: "Today",
+              appointmentTime: "Now",
+              hospitalAddress: hospital.address,
+              rescheduleLink: process.env.FRONTEND_URL || "https://medbridgee.vercel.app",
+              frontendUrl: process.env.FRONTEND_URL || "https://medbridgee.vercel.app"
+            });
+          }
+        }
       }
     } else {
-      console.warn(`[completeAppointment] ⚠️ Skipping inventory update — blood type unknown or no medical record found.`);
+      // CASE D: Standard Donation to Inventory
+      // Direct Inventory Update — synchronous, no queue dependency.
+      if (record && record.bloodType && record.bloodType !== "unknown") {
+        try {
+          await BloodInventory.findOneAndUpdate(
+            { hospitalId: hospital._id, bloodType: record.bloodType },
+            { $inc: { availableBags: 1 }, $set: { lastUpdate: Date.now() } },
+            { new: true, upsert: true }
+          );
+        } catch (inventoryErr) {}
+      }
     }
 
-    // 8. Background Orchestration via RabbitMQ (secondary sync, idempotent)
+    // 8. Background Orchestration via RabbitMQ
     await rabbitMQ.sendToQueue(rabbitMQ.queues.APPOINTMENTS, {
       appointmentId: appointment._id,
       action: 'COMPLETED',
@@ -1400,10 +1525,24 @@ exports.completeAppointment = async (req, res) => {
       }
     });
 
-    // 9. Final Response with full data (Matches original features)
+    // Email Donor
+    const donorUser = await User.findById(appointment.userId);
+    if (donorUser && donorUser.email) {
+      await NotificationService.sendEmail(donorUser.email, "Thank You for Your Donation!", "appointmentConfirmation", {
+        name: donorUser.firstName,
+        hospitalName: hospital.name,
+        appointmentDate: "Today",
+        appointmentTime: "Now",
+        hospitalAddress: hospital.address,
+        rescheduleLink: process.env.FRONTEND_URL || "https://medbridgee.vercel.app",
+        frontendUrl: process.env.FRONTEND_URL || "https://medbridgee.vercel.app"
+      });
+    }
+
+    // 9. Final Response
     return res.status(200).json({
       status: "success",
-      message: "Appointment completed and donor records updated.",
+      message: "Appointment completed successfully.",
       data: {
         appointment,
         blockchain: { txHash: blockchainTxHash, blockIndex }
@@ -2096,7 +2235,8 @@ exports.assignDonorToReceiveRequest = async (req, res) => {
       notes: notes || `Blood donation for ${request.bloodType} receive request`,
       status: "Scheduled",
       scheduledBy: req.hospital._id,
-      donationType: "blood" // Default to blood for donation appointments
+      donationType: "blood",
+      receiveRequestId: request._id
     });
 
     // Create appointment for the patient (requester) if exists
@@ -2108,7 +2248,8 @@ exports.assignDonorToReceiveRequest = async (req, res) => {
         notes: notes || `Blood transfusion appointment - ${request.bloodType} from matched donor`,
         status: "Scheduled",
         scheduledBy: req.hospital._id,
-        donationType: "blood" // Default to blood for receive appointments
+        donationType: "none",
+        receiveRequestId: request._id
       });
     }
 

@@ -372,6 +372,8 @@ paths:
               properties:
                 donationType:
                   { type: string, enum: ["blood", "plasma"], default: "blood" }
+                abort:
+                  { type: boolean, description: "Set to true to abort a patient transfusion appointment without deducting inventory" }
       responses:
         "200":
           description: Appointment completed

@@ -1299,29 +1299,46 @@ exports.uploadAvatar = async (req, res) => {
 exports.getBloodBoard = async (req, res) => {
   try {
     const { lat, lng, radius = 15 } = req.query;
-    let query = { status: "Pending" };
+    let requests;
 
     if (lat && lng) {
-      query.location = {
-        $near: {
-          $geometry: {
-            type: "Point",
-            coordinates: [parseFloat(lng), parseFloat(lat)],
+      requests = await ReceiveRequest.aggregate([
+        {
+          $geoNear: {
+            near: {
+              type: "Point",
+              coordinates: [parseFloat(lng), parseFloat(lat)],
+            },
+            distanceField: "distanceMeters",
+            maxDistance: parseFloat(radius) * 1000,
+            query: { status: "Pending" },
+            spherical: true,
           },
-          $maxDistance: parseFloat(radius) * 1000,
         },
-      };
+        { $sort: { isUrgent: -1, distanceMeters: 1 } },
+        { $limit: 50 },
+      ]);
+      await ReceiveRequest.populate(requests, [
+        { path: "userId", select: "firstName lastName email phone" },
+        { path: "hospitalId", select: "name email phone" },
+      ]);
+    } else {
+      requests = await ReceiveRequest.find({ status: "Pending" })
+        .populate("userId", "firstName lastName email phone")
+        .populate("hospitalId", "name email phone")
+        .sort({ isUrgent: -1, createdAt: -1 })
+        .limit(50);
     }
 
-    const requests = await ReceiveRequest.find(query)
-      .populate("userId", "firstName lastName email phone")
-      .populate("hospitalId", "name email phone")
-      .sort({ isUrgent: -1, createdAt: -1 })
-      .limit(50);
-
     const result = requests.map((r) => {
-      const obj = r.toObject();
-      if (obj.userId?.phone) {
+      // aggregate returns POJOs, find() returns Mongoose documents
+      const obj = typeof r.toObject === 'function' ? r.toObject() : { ...r };
+      
+      if (obj.distanceMeters !== undefined) {
+        obj.distanceKm = obj.distanceMeters / 1000;
+      }
+
+      if (obj.userId && obj.userId.phone) {
         try {
           obj.userId.phone = decryptPhone(obj.userId.phone);
         } catch {}
