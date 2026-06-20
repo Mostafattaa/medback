@@ -23,3 +23,46 @@ paths:
                   recommendations: { type: string }
         '400':
           description: Bad request
+
+  /api/chatbot/scan:
+    post:
+      tags: [Chatbot]
+      summary: Upload and analyze a medical image scan (Brain MRI or COVID CT) using Vision AI models
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [image, scanType]
+              properties:
+                image:
+                  type: string
+                  format: binary
+                  description: Medical scan image file (JPEG, JPG, PNG)
+                scanType:
+                  type: string
+                  enum: [Brain MRI, COVID CT]
+                  description: The type of scan being uploaded
+      responses:
+        '200':
+          description: AI Scan Analysis report successfully generated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: object }
+                  result:
+                    type: object
+                    properties:
+                      label: { type: string }
+                      confidence: { type: number }
+                      reportAr: { type: string }
+                      imageUrl: { type: string }
+        '400':
+          description: Bad request (missing image or scanType)
+        '500':
+          description: Internal server error or Python AI service failure

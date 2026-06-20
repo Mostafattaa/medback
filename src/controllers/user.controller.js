@@ -841,6 +841,33 @@ exports.updateReceiveRequest = async (req, res) => {
   }
 };
 
+// @desc    Update donation request (only while Pending)
+// @route   PUT /api/user/donation-request/:id
+exports.updateDonationRequest = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const request = await DonationRequest.findOne({ _id: id, userId: req.user._id });
+
+    if (!request) {
+      return res.status(404).json({ message: "Request not found or does not belong to you" });
+    }
+
+    if (request.status !== "Pending") {
+      return res.status(400).json({ message: "Only Pending requests can be edited." });
+    }
+
+    const allowedUpdates = ["bloodType", "donationType", "date", "location", "notes"];
+    allowedUpdates.forEach((field) => {
+      if (req.body[field] !== undefined) request[field] = req.body[field];
+    });
+
+    await request.save();
+    res.json(request);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+};
+
 // @desc    Get donation history (Completed appointments for this user)
 // @route   GET /api/user/donation-history
 exports.getDonationHistory = async (req, res) => {

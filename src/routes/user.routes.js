@@ -31,6 +31,7 @@ const {
   // Donation Requests
   makeRequest,
   respondToDonationRequest,
+  updateDonationRequest,
 
   // Receive Requests
   makeReceiveRequest,
@@ -124,7 +125,10 @@ router.patch(
 
 // Receive Requests
 router.post("/receive-request", isUser, makeReceiveRequest);
+router.put("/receive-request/:id", isUser, updateReceiveRequest);
 
+// Donation Request update
+router.put("/donation-request/:id", isUser, updateDonationRequest);
 
 // My Requests — view & cancel (both donation and receive)
 router.get("/my-requests", getMyRequests); // ?type=donation|receive

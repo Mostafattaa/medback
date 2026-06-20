@@ -6,6 +6,14 @@ const messageSchema = new mongoose.Schema(
     messageId: { type: Number, unique: true },
     questions: { type: String },
     symptoms: { type: String },
+    mode: { type: String, enum: ["text", "scan"], default: "text" },
+    imageUrl: { type: String },
+    scanType: { type: String, enum: ["Brain MRI", "COVID CT"] },
+    analysisResult: {
+      label: { type: String },
+      confidence: { type: Number },
+      reportAr: { type: String },
+    },
     date: { type: Date, default: Date.now },
     userId: {
       type: mongoose.Schema.Types.ObjectId,
