@@ -23,7 +23,7 @@ const { blockchainInstance } = require("./blockchain/blockchain");
 // Local: http://localhost:5000
 
 const globalLimiter = rateLimit({
-  max: 100,
+  max: 5000,
   windowMs: 60 * 60 * 1000,
   message: "Too many requests from this IP, please try again in an hour!",
 });
@@ -34,6 +34,10 @@ const authLimiter = rateLimit({
 });
 
 const app = express();
+
+// Trust proxy is required if you are behind a proxy like Vercel to get the real client IP.
+// Otherwise, all requests will seem to come from the same proxy IP, hitting the rate limit quickly.
+app.set("trust proxy", 1);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CORS — MUST be the very first middleware.
