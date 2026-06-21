@@ -106,7 +106,7 @@ exports.analyzeScan = async (req, res) => {
     const task = scanTypeMap[scanType] || scanType;
 
     const imageUrl = req.file.path; // Cloudinary URL
-    const serviceUrl = process.env.PYTHON_AI_SERVICE_URL || "http://127.0.0.1:5005";
+    const serviceUrl = process.env.PYTHON_AI_SERVICE_URL || "https://shahd1265-aaaa.hf.space";
 
     const isHuggingFace = serviceUrl.includes("hf.space");
     let result;
