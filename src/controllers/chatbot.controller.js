@@ -112,30 +112,35 @@ exports.analyzeScan = async (req, res) => {
     let result;
 
     if (isHuggingFace) {
-      console.log(`[Chatbot] Hugging Face Space detected. Using URL-based Gradio API...`);
+      console.log(`[Chatbot] Hugging Face Space detected. Fetching image for base64 encoding...`);
 
-      // Pass Cloudinary URL directly — no re-upload needed.
-      // Gradio 4+ accepts {"url": "..."} as FileData for gr.Image inputs.
-      const gradioFileData = {
-        url: imageUrl,
-        orig_name: "scan.jpg",
-        mime_type: "image/jpeg",
-      };
+      // Download image from Cloudinary and encode as base64 data URL.
+      // This avoids the upload step and works across all Gradio versions.
+      const imgRes = await fetch(imageUrl);
+      if (!imgRes.ok) {
+        throw new Error("Failed to download scan image from cloud storage.");
+      }
+      const imgBuffer = await imgRes.arrayBuffer();
+      const base64 = Buffer.from(imgBuffer).toString("base64");
+      const mimeType = imgRes.headers.get("content-type") || "image/jpeg";
+      const dataUrl = `data:${mimeType};base64,${base64}`;
 
-      // Trigger prediction job via Gradio call/predict
-      // data = [img_object, task_string]  (matches app.py inputs order)
+      // Trigger prediction job via Gradio SSE API
+      // data = [base64_image_string, task_string]  (matches app.py inputs order)
       const predictRes = await fetch(`${serviceUrl}/gradio_api/call/predict`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          data: [gradioFileData, task],
+          data: [dataUrl, task],
         }),
       });
 
       if (!predictRes.ok) {
-        throw new Error("Failed to initialize prediction job on Hugging Face Space.");
+        const errText = await predictRes.text().catch(() => "");
+        console.error(`[Chatbot] Predict init failed: ${predictRes.status}`, errText.slice(0, 300));
+        throw new Error(`Failed to initialize prediction job on Hugging Face Space (HTTP ${predictRes.status}).`);
       }
 
       const predictResult = await predictRes.json();
