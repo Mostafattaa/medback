@@ -179,6 +179,7 @@ app.get("/api-docs.json", (req, res) => res.json(swaggerSpec));
 app.use("/api/user", require("./routes/user.routes"));
 app.use("/api/hospital", require("./routes/hospital.routes"));
 app.use("/api/chatbot", require("./routes/chatbot.routes"));
+app.use("/api/ai-chat", require("./routes/ai-chat.routes"));
 app.use("/api/blockchain", require("./routes/blockchain.routes"));
 app.use("/api/admin", require("./routes/admin.routes"));
 
