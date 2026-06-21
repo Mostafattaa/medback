@@ -217,6 +217,7 @@ exports.login = async (req, res, next) => {
         role: user.role,
         hasMedicalRecord: !!hasMedicalRecord,
         accessToken,
+        refreshToken,
       }
     });
 
