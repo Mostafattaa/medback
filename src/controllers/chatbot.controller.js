@@ -1,26 +1,49 @@
 const Message = require("../models/message.model");
 
-// @desc    Analyze Message (AI Chatbot Integration Placeholder)
+const AI_CHAT_URL = process.env.MEDBRIDGE_AI_CHAT_URL || "https://medbridge-ai-backend-production.up.railway.app";
+
+// @desc    Analyze Message — proxies to MedBridge AI Chat Service
 // @route   POST /api/chatbot/analyze
 exports.analyzeMessage = async (req, res) => {
   try {
-    const { questions, symptoms } = req.body;
+    const { message, history = [] } = req.body;
 
-    // 1. Save the user's inquiry to the database for history
-    const message = await Message.create({
-      questions,
-      symptoms,
-      mode: "text",
-      userId: req.user._id,
+    if (!message || !message.trim()) {
+      return res.status(400).json({ message: "Message is required." });
+    }
+
+    // Forward to Railway AI service
+    const aiRes = await fetch(`${AI_CHAT_URL}/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        message,
+        history,
+        user_id: req.user._id.toString(),
+        source: "medbridge_backend",
+      }),
     });
 
-    // 2. Mock response until the AI is integrated
-    const recommendations =
-      "The AI clinical assistant is currently under development. Please check back later.";
+    if (!aiRes.ok) {
+      const errBody = await aiRes.json().catch(() => ({}));
+      console.error("[Chatbot] AI service error:", errBody);
+      return res.status(502).json({ message: "AI service unavailable. Please try again." });
+    }
 
-    res.json({ message, recommendations });
+    const aiData = await aiRes.json();
+
+    // Save conversation turn to DB for history
+    await Message.create({
+      userId: req.user._id,
+      mode: "text",
+      questions: message,
+      aiResponse: aiData,
+    }).catch((err) => console.error("[Chatbot] DB save failed:", err.message));
+
+    res.json({ reply: aiData });
   } catch (error) {
-    res.status(400).json({ message: error.message });
+    console.error("[Chatbot Error] analyzeMessage:", error.message);
+    res.status(500).json({ message: "Failed to connect to AI service." });
   }
 };
 
