@@ -12,34 +12,30 @@ const { isBloodCompatible } = require("../utils/compatibility");
  */
 class BroadcastService {
   /**
-   * Main orchestrator for urgent request broadcasting
-   * @param {Object} receiveRequest - The urgent receive request
-   * @returns {Object} Broadcast results with counts
+   * Core broadcast: notifies compatible donors + nearby hospitals within radiusKm.
+   * Used for all blood requests (normal and urgent).
+   * @param {Object} receiveRequest - The receive request
+   * @param {number} radiusKm - Notification radius in km
    */
-  static async broadcastUrgentRequest(receiveRequest) {
+  static async broadcastRequest(receiveRequest, radiusKm = 20) {
     try {
-      console.log(`[BroadcastService] Starting urgent broadcast for request ${receiveRequest.receiveId}`);
-      
-      if (!receiveRequest.isUrgent) {
-        throw new Error("Request is not marked as urgent");
-      }
+      console.log(`[BroadcastService] Broadcasting request ${receiveRequest.receiveId} within ${radiusKm}km`);
 
       if (!receiveRequest.location || !receiveRequest.location.coordinates) {
         throw new Error("Request location is required for broadcasting");
       }
 
-      const radiusKm = 30; // 30km radius for urgent/emergency requests
       const { location, bloodType } = receiveRequest;
 
-      // Find matching donors and nearby hospitals
+      // Find matching donors AND nearby hospitals in parallel
       const [matchingDonors, nearbyHospitals] = await Promise.all([
         this.findMatchingDonors(location, bloodType, radiusKm),
         this.findNearbyHospitals(location, radiusKm)
       ]);
 
-      console.log(`[BroadcastService] Found ${matchingDonors.length} matching donors and ${nearbyHospitals.length} nearby hospitals`);
+      console.log(`[BroadcastService] Found ${matchingDonors.length} donors and ${nearbyHospitals.length} hospitals within ${radiusKm}km`);
 
-      // Send notifications
+      // Notify both donors and hospitals
       const [donorResults, hospitalResults] = await Promise.all([
         this.notifyDonors(matchingDonors, receiveRequest),
         this.notifyHospitals(nearbyHospitals, receiveRequest)
@@ -55,43 +51,23 @@ class BroadcastService {
       };
 
     } catch (error) {
-      console.error(`[BroadcastService] Error in broadcastUrgentRequest:`, error);
+      console.error(`[BroadcastService] Error in broadcastRequest:`, error);
       throw error;
     }
   }
 
   /**
-   * Broadcast a normal (non-urgent) request to compatible donors within 20km
-   * Notifies donors only — no hospital notifications for normal requests.
-   * @param {Object} receiveRequest - The normal receive request
+   * Alias for normal (non-urgent) requests — 20km, donors + hospitals.
    */
   static async broadcastNormalRequest(receiveRequest) {
-    try {
-      console.log(`[BroadcastService] Starting normal broadcast for request ${receiveRequest.receiveId}`);
+    return this.broadcastRequest(receiveRequest, 20);
+  }
 
-      if (!receiveRequest.location || !receiveRequest.location.coordinates) {
-        console.log('[BroadcastService] No location on request — skipping normal broadcast');
-        return { success: false, reason: 'no_location' };
-      }
-
-      const radiusKm = 20; // 20km for normal requests
-      const { location, bloodType } = receiveRequest;
-
-      const matchingDonors = await this.findMatchingDonors(location, bloodType, radiusKm);
-      console.log(`[BroadcastService] Found ${matchingDonors.length} donors within ${radiusKm}km for normal request`);
-
-      const donorResults = await this.notifyDonors(matchingDonors, receiveRequest);
-
-      return {
-        success: true,
-        donorsNotified: donorResults.notified,
-        donorsSkipped: donorResults.skipped,
-        totalDonorsFound: matchingDonors.length
-      };
-    } catch (error) {
-      console.error(`[BroadcastService] Error in broadcastNormalRequest:`, error);
-      throw error;
-    }
+  /**
+   * Alias for urgent requests — 20km, donors + hospitals.
+   */
+  static async broadcastUrgentRequest(receiveRequest) {
+    return this.broadcastRequest(receiveRequest, 20);
   }
 
   /**
