@@ -112,40 +112,18 @@ exports.analyzeScan = async (req, res) => {
     let result;
 
     if (isHuggingFace) {
-      console.log(`[Chatbot] Hugging Face Space detected. Running Gradio upload & stream flow...`);
+      console.log(`[Chatbot] Hugging Face Space detected. Using URL-based Gradio API...`);
 
-      // 1. Download image from Cloudinary to forward as a Blob
-      const imgRes = await fetch(imageUrl);
-      if (!imgRes.ok) {
-        throw new Error("Failed to download scan image from cloud storage.");
-      }
-      const imgBlob = await imgRes.blob();
+      // Pass Cloudinary URL directly — no re-upload needed.
+      // Gradio 4+ accepts {"url": "..."} as FileData for gr.Image inputs.
+      const gradioFileData = {
+        url: imageUrl,
+        orig_name: "scan.jpg",
+        mime_type: "image/jpeg",
+      };
 
-      // 2. Upload file to Gradio upload endpoint
-      const uploadFormData = new FormData();
-      uploadFormData.append("files", imgBlob, "scan.jpg");
-
-      const uploadRes = await fetch(`${serviceUrl}/gradio_api/upload`, {
-        method: "POST",
-        body: uploadFormData,
-      });
-
-      if (!uploadRes.ok) {
-        throw new Error("Failed to upload image to Hugging Face Space.");
-      }
-
-      const uploadResult = await uploadRes.json();
-      // Gradio 4.x returns ["/tmp/gradio/.../scan.jpg"] (array of path strings)
-      // Gradio 5.x returns [{path, url, size, orig_name, mime_type}] (array of objects)
-      const uploadedItem = uploadResult[0];
-      const uploadedPath = typeof uploadedItem === "string" ? uploadedItem : uploadedItem?.path;
-      const gradioFileData = typeof uploadedItem === "string"
-        ? { path: uploadedItem, meta: { _type: "gradio.FileData" } }
-        : { ...uploadedItem, meta: { _type: "gradio.FileData" } };
-      console.log(`[Chatbot] Upload successful on HF Space: ${uploadedPath}`);
-
-      // 3. Trigger prediction job via Gradio call/predict
-      // data = [img_object, task_string]  (img first, then task — matches app.py inputs order)
+      // Trigger prediction job via Gradio call/predict
+      // data = [img_object, task_string]  (matches app.py inputs order)
       const predictRes = await fetch(`${serviceUrl}/gradio_api/call/predict`, {
         method: "POST",
         headers: {
