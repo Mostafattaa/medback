@@ -175,7 +175,21 @@ exports.analyzeScan = async (req, res) => {
 
       while (true) {
         const { value, done } = await reader.read();
-        if (done) break;
+
+        // On stream close, flush any remaining buffered content
+        if (done) {
+          if (buffer.trim().startsWith("data:")) {
+            const dataContent = buffer.trim().substring(5).trim();
+            if (dataContent && dataContent !== "null") {
+              try {
+                const parsed = JSON.parse(dataContent);
+                const arr = Array.isArray(parsed) ? parsed : (parsed.data || null);
+                if (arr && arr.length >= 1) predictionData = arr;
+              } catch (_) {}
+            }
+          }
+          break;
+        }
 
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split("\n");
@@ -185,23 +199,27 @@ exports.analyzeScan = async (req, res) => {
           const trimmed = line.trim();
           if (trimmed.startsWith("event:")) {
             lastEvent = trimmed.substring(6).trim();
+            console.log(`[Chatbot] SSE event: ${lastEvent}`);
           } else if (trimmed.startsWith("data:")) {
             const dataContent = trimmed.substring(5).trim();
             if (dataContent && dataContent !== "null") {
               try {
                 const parsed = JSON.parse(dataContent);
-                // Gradio sends { data: [...] } on 'complete' event
-                if (lastEvent === "complete" || lastEvent === "generating") {
-                  predictionData = Array.isArray(parsed) ? parsed : (parsed.data || null);
+                // Accept array result from any event — heartbeats are "null" (filtered above),
+                // process_starts sends {} with no .data array (filtered by arr.length check).
+                // This handles complete / process_completed / generating / process_generating.
+                const arr = Array.isArray(parsed) ? parsed : (parsed.data || null);
+                if (arr && Array.isArray(arr) && arr.length >= 1) {
+                  predictionData = arr;
+                  console.log(`[Chatbot] SSE result captured (event=${lastEvent}):`, arr[0]);
                 }
-              } catch (err) {
-                // Ignore heartbeat or non-JSON lines
+              } catch (_) {
+                // Ignore non-JSON lines
               }
             }
           }
         }
 
-        // New space returns a single text output, so length >= 1 is enough
         if (predictionData && Array.isArray(predictionData) && predictionData.length >= 1) {
           break;
         }
