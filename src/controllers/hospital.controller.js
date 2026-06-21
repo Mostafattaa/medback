@@ -848,7 +848,7 @@ async function approveWithInventory(request, hospital, appointmentDate) {
 }
 
 // Helper: Approve with emergency alert
-async function approveWithAlert(request, hospital, radiusKm = 20) {
+async function approveWithAlert(request, hospital, radiusKm = 30) {
   // Update request
   request.status = "Approved";
   request.reviewedBy = hospital._id;
@@ -2084,11 +2084,17 @@ exports.submitReceiveRequestForPatient = async (req, res) => {
     newRequest.blockIndex = blockIndex;
     await newRequest.save();
 
-    // If urgent, notify nearby donors using BroadcastService
-    if (newRequest.isUrgent && newRequest.location?.coordinates?.length === 2) {
+    // ── Broadcast notifications based on urgency ────────────────────────────
+    if (newRequest.location?.coordinates?.length === 2) {
       try {
         const BroadcastService = require("../services/broadcast.service");
-        await BroadcastService.broadcastUrgentRequest(newRequest);
+        if (newRequest.isUrgent) {
+          // Urgent: notify compatible donors + nearby hospitals within 30km
+          await BroadcastService.broadcastUrgentRequest(newRequest);
+        } else {
+          // Normal: notify compatible donors within 20km only
+          await BroadcastService.broadcastNormalRequest(newRequest);
+        }
       } catch (broadcastError) {
         console.error("[submitReceiveRequestForPatient] Broadcast failed:", broadcastError.message);
         // Don't fail the request creation if broadcast fails

@@ -28,7 +28,7 @@ class BroadcastService {
         throw new Error("Request location is required for broadcasting");
       }
 
-      const radiusKm = 20; // 20km radius as per requirements
+      const radiusKm = 30; // 30km radius for urgent/emergency requests
       const { location, bloodType } = receiveRequest;
 
       // Find matching donors and nearby hospitals
@@ -56,6 +56,40 @@ class BroadcastService {
 
     } catch (error) {
       console.error(`[BroadcastService] Error in broadcastUrgentRequest:`, error);
+      throw error;
+    }
+  }
+
+  /**
+   * Broadcast a normal (non-urgent) request to compatible donors within 20km
+   * Notifies donors only — no hospital notifications for normal requests.
+   * @param {Object} receiveRequest - The normal receive request
+   */
+  static async broadcastNormalRequest(receiveRequest) {
+    try {
+      console.log(`[BroadcastService] Starting normal broadcast for request ${receiveRequest.receiveId}`);
+
+      if (!receiveRequest.location || !receiveRequest.location.coordinates) {
+        console.log('[BroadcastService] No location on request — skipping normal broadcast');
+        return { success: false, reason: 'no_location' };
+      }
+
+      const radiusKm = 20; // 20km for normal requests
+      const { location, bloodType } = receiveRequest;
+
+      const matchingDonors = await this.findMatchingDonors(location, bloodType, radiusKm);
+      console.log(`[BroadcastService] Found ${matchingDonors.length} donors within ${radiusKm}km for normal request`);
+
+      const donorResults = await this.notifyDonors(matchingDonors, receiveRequest);
+
+      return {
+        success: true,
+        donorsNotified: donorResults.notified,
+        donorsSkipped: donorResults.skipped,
+        totalDonorsFound: matchingDonors.length
+      };
+    } catch (error) {
+      console.error(`[BroadcastService] Error in broadcastNormalRequest:`, error);
       throw error;
     }
   }

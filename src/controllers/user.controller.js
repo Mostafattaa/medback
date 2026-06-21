@@ -216,6 +216,7 @@ exports.login = async (req, res, next) => {
         email: user.email,
         role: user.role,
         hasMedicalRecord: !!hasMedicalRecord,
+        location: user.location,
         accessToken,
         refreshToken,
       }
@@ -741,11 +742,17 @@ exports.makeReceiveRequest = async (req, res) => {
     newRequest.blockIndex = blockIndex;
     await newRequest.save();
 
-    // ── Urgent broadcast: use BroadcastService for enhanced 20km radius notifications ──
-    if (newRequest.isUrgent && newRequest.location?.coordinates?.length === 2) {
+    // ── Broadcast notifications based on urgency ──────────────────────────────
+    if (newRequest.location?.coordinates?.length === 2) {
       try {
         const BroadcastService = require("../services/broadcast.service");
-        await BroadcastService.broadcastUrgentRequest(newRequest);
+        if (newRequest.isUrgent) {
+          // Urgent: notify compatible donors + nearby hospitals within 30km
+          await BroadcastService.broadcastUrgentRequest(newRequest);
+        } else {
+          // Normal: notify compatible donors within 20km only
+          await BroadcastService.broadcastNormalRequest(newRequest);
+        }
       } catch (broadcastError) {
         console.error("[makeReceiveRequest] Broadcast failed:", broadcastError.message);
         // Don't fail the request creation if broadcast fails
