@@ -16,6 +16,7 @@ const donationRequestSchema = new mongoose.Schema(
     donationType: { type: String,
         enum: ["Blood", "Plasma"],
         default: "Blood",
+        lowercase: true,
      }, 
     isUrgent: { type: Boolean, default: false },
 
