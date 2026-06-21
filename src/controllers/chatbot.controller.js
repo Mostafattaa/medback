@@ -135,21 +135,24 @@ exports.analyzeScan = async (req, res) => {
       }
 
       const uploadResult = await uploadRes.json();
-      const uploadedPath = uploadResult[0];
+      // Gradio 4.x returns ["/tmp/gradio/.../scan.jpg"] (array of path strings)
+      // Gradio 5.x returns [{path, url, size, orig_name, mime_type}] (array of objects)
+      const uploadedItem = uploadResult[0];
+      const uploadedPath = typeof uploadedItem === "string" ? uploadedItem : uploadedItem?.path;
+      const gradioFileData = typeof uploadedItem === "string"
+        ? { path: uploadedItem, meta: { _type: "gradio.FileData" } }
+        : { ...uploadedItem, meta: { _type: "gradio.FileData" } };
       console.log(`[Chatbot] Upload successful on HF Space: ${uploadedPath}`);
 
       // 3. Trigger prediction job via Gradio call/predict
-      // New API: data = [img_object, task_string]  (img first, then task)
+      // data = [img_object, task_string]  (img first, then task — matches app.py inputs order)
       const predictRes = await fetch(`${serviceUrl}/gradio_api/call/predict`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          data: [
-            { path: uploadedPath, meta: { _type: "gradio.FileData" } },
-            task,
-          ]
+          data: [gradioFileData, task],
         }),
       });
 
