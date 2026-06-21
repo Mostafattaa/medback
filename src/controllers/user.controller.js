@@ -639,7 +639,7 @@ exports.updateDonationRequest = async (req, res) => {
       });
     }
 
-    const allowedUpdates = ["bloodType", "location", "notes"]; 
+    const allowedUpdates = ["bloodType", "location", "notes", "donationType"]; 
     allowedUpdates.forEach((field) => {
       if (req.body[field] !== undefined) request[field] = req.body[field];
     });

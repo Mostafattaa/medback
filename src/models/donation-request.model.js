@@ -13,6 +13,10 @@ const donationRequestSchema = new mongoose.Schema(
 
     date: { type: Date, required: true },
     bloodType: { type: String, required: true },
+    donationType: { type: String,
+        enum: ["Blood", "Plasma"],
+        default: "Blood",
+     }, 
     isUrgent: { type: Boolean, default: false },
 
     // GeoJSON location — consistent with ReceiveRequest & EmergencyAlert
