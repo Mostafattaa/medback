@@ -1,6 +1,40 @@
 const Message = require("../models/message.model");
 
-const AI_CHAT_URL = process.env.MEDBRIDGE_AI_CHAT_URL || "https://medbridge-ai-backend-production.up.railway.app";
+const AI_CHAT_URL = process.env.MEDBRIDGE_AI_CHAT_URL || "https://mostafatta-medbridgeai.hf.space";
+
+const ARABIC_LABELS = {
+  "COVID": "كوفيد-19",
+  "Non-COVID": "غير مصاب بكوفيد-19",
+  "Glioma": "ورم الدبقيوم (Glioma)",
+  "Meningioma": "ورم السحايا (Meningioma)",
+  "No Tumor": "لا يوجد ورم",
+  "Pituitary": "ورم الغدة النخامية (Pituitary)",
+};
+
+const ARABIC_TASK = {
+  "Brain Tumor": "تحليل أورام المخ بالرنين المغناطيسي",
+  "COVID": "تحليل الأشعة المقطعية لكوفيد-19",
+};
+
+function _buildArabicReport(label, confidence, task) {
+  const labelAr = ARABIC_LABELS[label] || label;
+  const taskAr = ARABIC_TASK[task] || task;
+  const confidencePct = confidence != null ? (confidence * 100).toFixed(2) : "غير محدد";
+  const isNegative = label === "Non-COVID" || label === "No Tumor";
+  const statusLine = isNegative
+    ? "النتيجة: لم يُكتشف وجود حالة مرضية في هذا الفحص."
+    : "النتيجة: تم اكتشاف علامات تستدعي المتابعة الطبية.";
+
+  return `تقرير التحليل الطبي بالذكاء الاصطناعي
+──────────────────────────────
+نوع الفحص: ${taskAr}
+التشخيص المبدئي: ${labelAr}
+نسبة الثقة: ${confidencePct}٪
+
+${statusLine}
+
+تنبيه: هذا التقرير مُولَّد تلقائيًا بواسطة نموذج ذكاء اصطناعي للتقييم الأولي فقط، ولا يُغني عن استشارة طبيب متخصص. يُرجى عرض النتيجة على طبيب مختص لتأكيد التشخيص واتخاذ الإجراء المناسب.`;
+}
 
 // @desc    Analyze Message — proxies to MedBridge AI Chat Service
 // @route   POST /api/chatbot/analyze
@@ -61,6 +95,16 @@ exports.analyzeScan = async (req, res) => {
       return res.status(400).json({ message: "Please specify a scan type." });
     }
 
+    // Map legacy scan type names to the new HF Space model names
+    // Old: "Brain MRI" / "COVID CT"  →  New: "Brain Tumor" / "COVID"
+    const scanTypeMap = {
+      "Brain MRI": "Brain Tumor",
+      "COVID CT": "COVID",
+      "Brain Tumor": "Brain Tumor",
+      "COVID": "COVID",
+    };
+    const task = scanTypeMap[scanType] || scanType;
+
     const imageUrl = req.file.path; // Cloudinary URL
     const serviceUrl = process.env.PYTHON_AI_SERVICE_URL || "http://127.0.0.1:5005";
 
@@ -95,6 +139,7 @@ exports.analyzeScan = async (req, res) => {
       console.log(`[Chatbot] Upload successful on HF Space: ${uploadedPath}`);
 
       // 3. Trigger prediction job via Gradio call/predict
+      // New API: data = [img_object, task_string]  (img first, then task)
       const predictRes = await fetch(`${serviceUrl}/gradio_api/call/predict`, {
         method: "POST",
         headers: {
@@ -102,8 +147,8 @@ exports.analyzeScan = async (req, res) => {
         },
         body: JSON.stringify({
           data: [
-            scanType,
-            { path: uploadedPath, meta: { _type: "gradio.File" } }
+            { path: uploadedPath, meta: { _type: "gradio.FileData" } },
+            task,
           ]
         }),
       });
@@ -145,7 +190,7 @@ exports.analyzeScan = async (req, res) => {
             if (dataContent && dataContent !== "null") {
               try {
                 const parsed = JSON.parse(dataContent);
-                // Gradio sends { data: [...] } on 'complete', or plain array
+                // Gradio sends { data: [...] } on 'complete' event
                 if (lastEvent === "complete" || lastEvent === "generating") {
                   predictionData = Array.isArray(parsed) ? parsed : (parsed.data || null);
                 }
@@ -156,8 +201,8 @@ exports.analyzeScan = async (req, res) => {
           }
         }
 
-        // Exit as soon as we captured the complete result
-        if (predictionData && Array.isArray(predictionData) && predictionData.length >= 3) {
+        // New space returns a single text output, so length >= 1 is enough
+        if (predictionData && Array.isArray(predictionData) && predictionData.length >= 1) {
           break;
         }
       }
@@ -166,16 +211,19 @@ exports.analyzeScan = async (req, res) => {
         throw new Error("Prediction timed out or failed on Hugging Face Space.");
       }
 
-      const label = predictionData[0];
-      const confidenceStr = predictionData[1]; // e.g. "98.54%"
-      const reportAr = predictionData[2];
+      // New space returns a single string: e.g. "COVID (98.54%)"
+      const rawOutput = predictionData[0] || "";
 
-      const confidence = parseFloat(String(confidenceStr).replace("%", "")) / 100;
+      // Parse label and confidence from the combined string
+      const match = rawOutput.match(/^(.+?)\s*\(([\d.]+)%\)$/);
+      const label = match ? match[1].trim() : rawOutput;
+      const confidence = match ? parseFloat(match[2]) / 100 : null;
 
       result = {
         label,
         confidence,
-        report_ar: reportAr,
+        report: rawOutput,
+        report_ar: _buildArabicReport(label, confidence, task),
       };
 
     } else {

@@ -8,7 +8,7 @@ const messageSchema = new mongoose.Schema(
     symptoms: { type: String },
     mode: { type: String, enum: ["text", "scan"], default: "text" },
     imageUrl: { type: String },
-    scanType: { type: String, enum: ["Brain MRI", "COVID CT"] },
+    scanType: { type: String, enum: ["Brain MRI", "COVID CT", "Brain Tumor", "COVID"] },
     analysisResult: {
       label: { type: String },
       confidence: { type: Number },

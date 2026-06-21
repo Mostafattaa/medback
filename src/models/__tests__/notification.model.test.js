@@ -30,7 +30,18 @@ describe('Notification Model Schema', () => {
 
     it('should have correct type enum values', () => {
       const typeField = Notification.schema.paths.type;
-      expect(typeField.enumValues).toEqual(['reminder', 'eligibility', 'urgent', 'inventory', 'general']);
+      expect(typeField.enumValues).toEqual([
+        'reminder',
+        'eligibility',
+        'urgent',
+        'inventory',
+        'general',
+        'reschedule_request',
+        'reschedule_pending',
+        'reschedule_accepted',
+        'reschedule_proposed',
+        'reschedule_approved',
+      ]);
       expect(typeField.defaultValue).toBe('general');
     });
 
@@ -80,7 +91,11 @@ describe('Notification Model Schema', () => {
 
   describe('Type Field Validation', () => {
     it('should accept all valid type enum values', () => {
-      const validTypes = ['reminder', 'eligibility', 'urgent', 'inventory', 'general'];
+      const validTypes = [
+        'reminder', 'eligibility', 'urgent', 'inventory', 'general',
+        'reschedule_request', 'reschedule_pending', 'reschedule_accepted',
+        'reschedule_proposed', 'reschedule_approved',
+      ];
       
       validTypes.forEach(type => {
         const notification = new Notification({

@@ -2,7 +2,7 @@ const { AiChatSession, AiChatMessage } = require("../models/ai-chat.model");
 
 const AI_CHAT_URL =
   process.env.MEDBRIDGE_AI_CHAT_URL ||
-  "https://medbridge-ai-backend-production.up.railway.app";
+  "https://mostafatta-medbridgeai.hf.space";
 const AI_SERVICE_TIMEOUT_MS = 30000;
 
 async function callAiService(payload) {

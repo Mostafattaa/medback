@@ -65,8 +65,12 @@ class BroadcastService {
 
   /**
    * Alias for urgent requests — 20km, donors + hospitals.
+   * Validates that the request is actually marked as urgent.
    */
   static async broadcastUrgentRequest(receiveRequest) {
+    if (!receiveRequest.isUrgent) {
+      throw new Error("Request is not marked as urgent");
+    }
     return this.broadcastRequest(receiveRequest, 20);
   }
 
