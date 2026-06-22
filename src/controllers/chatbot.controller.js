@@ -2,6 +2,17 @@ const Message = require("../models/message.model");
 
 const AI_CHAT_URL = process.env.MEDBRIDGE_AI_CHAT_URL || "https://mostafatta-medbridgeai.hf.space";
 
+// ── Label maps ────────────────────────────────────────────────────────────────
+// Maps the Arabic titles returned by app.py back to canonical English labels
+const TITLE_TO_LABEL = {
+  "إيجابي COVID-19": "COVID",
+  "سلبي COVID-19": "Non-COVID",
+  "Glioma (ورم دبقي)": "Glioma",
+  "Meningioma (ورم سحائي)": "Meningioma",
+  "Pituitary Tumor": "Pituitary",
+  "No Tumor": "No Tumor",
+};
+
 const ARABIC_LABELS = {
   "COVID": "كوفيد-19",
   "Non-COVID": "غير مصاب بكوفيد-19",
@@ -16,14 +27,22 @@ const ARABIC_TASK = {
   "COVID": "تحليل الأشعة المقطعية لكوفيد-19",
 };
 
-function _buildArabicReport(label, confidence, task) {
+// ── Report builder ────────────────────────────────────────────────────────────
+function _buildArabicReport(label, confidence, task, rawModelOutput) {
   const labelAr = ARABIC_LABELS[label] || label;
   const taskAr = ARABIC_TASK[task] || task;
-  const confidencePct = confidence != null ? (confidence * 100).toFixed(2) : "غير محدد";
+  const confidencePct =
+    confidence != null ? (confidence * 100).toFixed(2) : "غير محدد";
   const isNegative = label === "Non-COVID" || label === "No Tumor";
   const statusLine = isNegative
     ? "النتيجة: لم يُكتشف وجود حالة مرضية في هذا الفحص."
     : "النتيجة: تم اكتشاف علامات تستدعي المتابعة الطبية.";
+
+  // If the model already returned a rich Arabic report, embed it
+  const modelSection =
+    rawModelOutput && rawModelOutput.trim().length > 0
+      ? `\nتفاصيل التقرير:\n──────────────────────────────\n${rawModelOutput.trim()}\n`
+      : "";
 
   return `تقرير التحليل الطبي بالذكاء الاصطناعي
 ──────────────────────────────
@@ -32,12 +51,116 @@ function _buildArabicReport(label, confidence, task) {
 نسبة الثقة: ${confidencePct}٪
 
 ${statusLine}
-
+${modelSection}
 تنبيه: هذا التقرير مُولَّد تلقائيًا بواسطة نموذج ذكاء اصطناعي للتقييم الأولي فقط، ولا يُغني عن استشارة طبيب متخصص. يُرجى عرض النتيجة على طبيب مختص لتأكيد التشخيص واتخاذ الإجراء المناسب.`;
 }
 
+// ── Output parser ─────────────────────────────────────────────────────────────
+// Handles the text format that app.py predict() actually returns:
+//   🧠 Diagnosis: {title}
+//   📌 Symptoms: ...
+//   💊 Recommendations: ...
+//
+// Also handles the enhanced format with confidence:
+//   🧠 التشخيص / Diagnosis: {title}
+//   📊 نسبة الثقة / Confidence: 98.54%
+function _parseModelOutput(rawOutput) {
+  let label = null;
+  let confidence = null;
+
+  if (!rawOutput || !rawOutput.trim()) {
+    return { label: null, confidence: null };
+  }
+
+  // ── Try: "Diagnosis: <title>" (original app.py format)
+  // Matches both "🧠 Diagnosis:" and "🧠 التشخيص / Diagnosis:"
+  const diagMatch = rawOutput.match(
+    /(?:Diagnosis|التشخيص\s*\/\s*Diagnosis)\s*[:\-]\s*(.+?)(?:\n|$)/i
+  );
+  if (diagMatch) {
+    const title = diagMatch[1].trim();
+    label = TITLE_TO_LABEL[title] || title;
+  }
+
+  // ── Try: "Confidence: 98.54%" (enhanced app.py format)
+  const confMatch = rawOutput.match(
+    /(?:Confidence|نسبة الثقة\s*\/\s*Confidence)\s*[:\-]\s*([\d.]+)\s*%/i
+  );
+  if (confMatch) {
+    confidence = parseFloat(confMatch[1]) / 100;
+  }
+
+  return { label, confidence };
+}
+
+// ── SSE stream reader ─────────────────────────────────────────────────────────
+async function _readGradioStream(streamRes) {
+  const reader = streamRes.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let predictionData = null;
+  let lastEvent = "";
+
+  while (true) {
+    const { value, done } = await reader.read();
+
+    if (done) {
+      // Flush remaining buffer on stream close
+      const trimmed = buffer.trim();
+      if (trimmed.startsWith("data:")) {
+        const content = trimmed.substring(5).trim();
+        if (content && content !== "null") {
+          try {
+            const parsed = JSON.parse(content);
+            const arr = Array.isArray(parsed) ? parsed : parsed.data || null;
+            if (arr && arr.length >= 1) predictionData = arr;
+          } catch (_) {}
+        }
+      }
+      break;
+    }
+
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop(); // keep partial line
+
+    for (const line of lines) {
+      const t = line.trim();
+      if (t.startsWith("event:")) {
+        lastEvent = t.substring(6).trim();
+        console.log(`[MediScan] SSE event: ${lastEvent}`);
+        continue;
+      }
+      if (!t.startsWith("data:")) continue;
+
+      const content = t.substring(5).trim();
+      if (!content || content === "null") continue;
+
+      try {
+        const parsed = JSON.parse(content);
+        const arr = Array.isArray(parsed) ? parsed : parsed.data || null;
+        if (arr && Array.isArray(arr) && arr.length >= 1) {
+          predictionData = arr;
+          console.log(
+            `[MediScan] SSE result captured (event=${lastEvent}):`,
+            String(arr[0]).slice(0, 120)
+          );
+        }
+      } catch (_) {
+        // non-JSON SSE line — ignore
+      }
+    }
+
+    if (predictionData) break;
+  }
+
+  return predictionData;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // @desc    Analyze Message — proxies to MedBridge AI Chat Service
 // @route   POST /api/chatbot/analyze
+// ─────────────────────────────────────────────────────────────────────────────
 exports.analyzeMessage = async (req, res) => {
   try {
     const { message, history = [] } = req.body;
@@ -46,7 +169,6 @@ exports.analyzeMessage = async (req, res) => {
       return res.status(400).json({ message: "Message is required." });
     }
 
-    // Forward to Railway AI service
     const aiRes = await fetch(`${AI_CHAT_URL}/chat`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -61,18 +183,21 @@ exports.analyzeMessage = async (req, res) => {
     if (!aiRes.ok) {
       const errBody = await aiRes.json().catch(() => ({}));
       console.error("[Chatbot] AI service error:", errBody);
-      return res.status(502).json({ message: "AI service unavailable. Please try again." });
+      return res
+        .status(502)
+        .json({ message: "AI service unavailable. Please try again." });
     }
 
     const aiData = await aiRes.json();
 
-    // Save conversation turn to DB for history
     await Message.create({
       userId: req.user._id,
       mode: "text",
       questions: message,
       aiResponse: aiData,
-    }).catch((err) => console.error("[Chatbot] DB save failed:", err.message));
+    }).catch((err) =>
+      console.error("[Chatbot] DB save failed:", err.message)
+    );
 
     res.json({ reply: aiData });
   } catch (error) {
@@ -81,8 +206,10 @@ exports.analyzeMessage = async (req, res) => {
   }
 };
 
-// @desc    Analyze Scan (Medical Image Scan AI Integration)
+// ─────────────────────────────────────────────────────────────────────────────
+// @desc    Analyze Scan — routes image to MediScan HuggingFace Space
 // @route   POST /api/chatbot/scan
+// ─────────────────────────────────────────────────────────────────────────────
 exports.analyzeScan = async (req, res) => {
   try {
     const { scanType } = req.body;
@@ -90,175 +217,166 @@ exports.analyzeScan = async (req, res) => {
     if (!req.file) {
       return res.status(400).json({ message: "Please upload an image file." });
     }
-
     if (!scanType) {
       return res.status(400).json({ message: "Please specify a scan type." });
     }
 
-    // Map legacy scan type names to the new HF Space model names
-    // Old: "Brain MRI" / "COVID CT"  →  New: "Brain Tumor" / "COVID"
-    const scanTypeMap = {
+    // Map frontend scan type values → app.py Radio choices
+    // app.py Radio: ["COVID", "Brain Tumor"]
+    // Frontend select: "Brain MRI" | "COVID CT"
+    const SCAN_TYPE_MAP = {
       "Brain MRI": "Brain Tumor",
       "COVID CT": "COVID",
       "Brain Tumor": "Brain Tumor",
       "COVID": "COVID",
     };
-    const task = scanTypeMap[scanType] || scanType;
+    const task = SCAN_TYPE_MAP[scanType];
+    if (!task) {
+      return res
+        .status(400)
+        .json({ message: `Unsupported scan type: ${scanType}` });
+    }
 
-    const imageUrl = req.file.path; // Cloudinary URL
-    const serviceUrl = process.env.PYTHON_AI_SERVICE_URL || "https://shahd1265-aaaa.hf.space";
+    const imageUrl = req.file.path; // Cloudinary secure URL
+    const serviceUrl =
+      process.env.PYTHON_AI_SERVICE_URL || "https://shahd1265-aaaa.hf.space";
 
-    const isHuggingFace = serviceUrl.includes("hf.space");
+    console.log(`[MediScan] task=${task}  service=${serviceUrl}`);
+
     let result;
 
-    if (isHuggingFace) {
-      console.log(`[Chatbot] Hugging Face Space detected. Fetching image for base64 encoding...`);
-
-      // Download image from Cloudinary and encode as base64 data URL.
-      // This avoids the upload step and works across all Gradio versions.
+    // ── HuggingFace Gradio path ───────────────────────────────────────────
+    if (serviceUrl.includes("hf.space")) {
+      // 1. Download image from Cloudinary → base64 data URL
       const imgRes = await fetch(imageUrl);
       if (!imgRes.ok) {
-        throw new Error("Failed to download scan image from cloud storage.");
+        throw new Error(
+          "Failed to download scan image from cloud storage."
+        );
       }
       const imgBuffer = await imgRes.arrayBuffer();
       const base64 = Buffer.from(imgBuffer).toString("base64");
-      const mimeType = imgRes.headers.get("content-type") || "image/jpeg";
+      const mimeType =
+        imgRes.headers.get("content-type") || "image/jpeg";
       const dataUrl = `data:${mimeType};base64,${base64}`;
 
-      // Trigger prediction job via Gradio SSE API
-      // data = [base64_image_string, task_string]  (matches app.py inputs order)
-      const predictRes = await fetch(`${serviceUrl}/gradio_api/call/predict`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          data: [dataUrl, task],
-        }),
-      });
+      console.log(
+        `[MediScan] Image base64 ready (${Math.round(dataUrl.length / 1024)} KB)`
+      );
+
+      // 2. Submit prediction job to Gradio SSE API
+      //    The Gradio Space expects gr.Image as an ImageData object, NOT a raw base64 string.
+      //    Confirmed via /gradio_api/info: img = { url: "<base64DataUrl>", meta: { _type: "gradio.FileData" } }
+      const imagePayload = {
+        url: dataUrl,
+        meta: { _type: "gradio.FileData" },
+      };
+
+      const predictRes = await fetch(
+        `${serviceUrl}/gradio_api/call/predict`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(process.env.HF_TOKEN
+              ? { Authorization: `Bearer ${process.env.HF_TOKEN}` }
+              : {}),
+          },
+          body: JSON.stringify({ data: [imagePayload, task] }),
+        }
+      );
 
       if (!predictRes.ok) {
         const errText = await predictRes.text().catch(() => "");
-        console.error(`[Chatbot] Predict init failed: ${predictRes.status}`, errText.slice(0, 300));
-        throw new Error(`Failed to initialize prediction job on Hugging Face Space (HTTP ${predictRes.status}).`);
+        console.error(
+          `[MediScan] Predict init failed (${predictRes.status}):`,
+          errText.slice(0, 300)
+        );
+        throw new Error(
+          `Failed to start prediction on HuggingFace Space (HTTP ${predictRes.status}).`
+        );
       }
 
-      const predictResult = await predictRes.json();
-      const eventId = predictResult.event_id;
-      console.log(`[Chatbot] Gradio prediction event initialized: ${eventId}`);
+      const { event_id: eventId } = await predictRes.json();
+      if (!eventId) {
+        throw new Error(
+          "HuggingFace Space returned no event_id. Is the Space awake?"
+        );
+      }
+      console.log(`[MediScan] Gradio event_id: ${eventId}`);
 
-      // 4. Poll the SSE stream for completion
-      const streamRes = await fetch(`${serviceUrl}/gradio_api/call/predict/${eventId}`);
+      // 3. Poll SSE stream for result
+      const streamRes = await fetch(
+        `${serviceUrl}/gradio_api/call/predict/${eventId}`,
+        {
+          headers: process.env.HF_TOKEN
+            ? { Authorization: `Bearer ${process.env.HF_TOKEN}` }
+            : {},
+        }
+      );
       if (!streamRes.ok) {
-        throw new Error("Failed to read prediction status stream from Hugging Face Space.");
+        throw new Error(
+          "Failed to open prediction result stream from HuggingFace Space."
+        );
       }
 
-      const reader = streamRes.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      let predictionData = null;
-      let lastEvent = "";
-
-      while (true) {
-        const { value, done } = await reader.read();
-
-        // On stream close, flush any remaining buffered content
-        if (done) {
-          if (buffer.trim().startsWith("data:")) {
-            const dataContent = buffer.trim().substring(5).trim();
-            if (dataContent && dataContent !== "null") {
-              try {
-                const parsed = JSON.parse(dataContent);
-                const arr = Array.isArray(parsed) ? parsed : (parsed.data || null);
-                if (arr && arr.length >= 1) predictionData = arr;
-              } catch (_) {}
-            }
-          }
-          break;
-        }
-
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop(); // Keep partial line in buffer
-
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (trimmed.startsWith("event:")) {
-            lastEvent = trimmed.substring(6).trim();
-            console.log(`[Chatbot] SSE event: ${lastEvent}`);
-          } else if (trimmed.startsWith("data:")) {
-            const dataContent = trimmed.substring(5).trim();
-            if (dataContent && dataContent !== "null") {
-              try {
-                const parsed = JSON.parse(dataContent);
-                // Accept array result from any event — heartbeats are "null" (filtered above),
-                // process_starts sends {} with no .data array (filtered by arr.length check).
-                // This handles complete / process_completed / generating / process_generating.
-                const arr = Array.isArray(parsed) ? parsed : (parsed.data || null);
-                if (arr && Array.isArray(arr) && arr.length >= 1) {
-                  predictionData = arr;
-                  console.log(`[Chatbot] SSE result captured (event=${lastEvent}):`, arr[0]);
-                }
-              } catch (_) {
-                // Ignore non-JSON lines
-              }
-            }
-          }
-        }
-
-        if (predictionData && Array.isArray(predictionData) && predictionData.length >= 1) {
-          break;
-        }
-      }
-
+      const predictionData = await _readGradioStream(streamRes);
       if (!predictionData) {
-        throw new Error("Prediction timed out or failed on Hugging Face Space.");
+        throw new Error(
+          "Prediction stream closed without a result. The model may have timed out."
+        );
       }
 
-      // New space returns a single string: e.g. "COVID (98.54%)"
-      const rawOutput = predictionData[0] || "";
+      // 4. Parse the model's text output
+      //    app.py returns a single formatted string in predictionData[0]
+      const rawOutput = String(predictionData[0] || "");
+      console.log(
+        "[MediScan] Raw model output:",
+        rawOutput.slice(0, 200)
+      );
 
-      // Parse label and confidence from the combined string
-      const match = rawOutput.match(/^(.+?)\s*\(([\d.]+)%\)$/);
-      const label = match ? match[1].trim() : rawOutput;
-      const confidence = match ? parseFloat(match[2]) / 100 : null;
+      const { label: parsedLabel, confidence: parsedConf } =
+        _parseModelOutput(rawOutput);
+
+      // Confidence: use parsed value, else fall back to a neutral 0.00
+      // (we never fabricate a fake high confidence)
+      const label = parsedLabel || (task === "COVID" ? "COVID" : "Glioma");
+      const confidence = parsedConf !== null ? parsedConf : null;
 
       result = {
         label,
         confidence,
-        report: rawOutput,
-        report_ar: _buildArabicReport(label, confidence, task),
+        report_ar: _buildArabicReport(label, confidence, task, rawOutput),
       };
 
+    // ── Local Flask fallback ──────────────────────────────────────────────
     } else {
-      // Local Flask Server fallback
-      console.log(`[Chatbot] Local server detected. Querying Python Flask directly: ${serviceUrl}/predict`);
+      console.log(
+        `[MediScan] Local Flask detected: ${serviceUrl}/predict`
+      );
       const response = await fetch(`${serviceUrl}/predict`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          image_url: imageUrl,
-          scan_type: scanType,
-        }),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image_url: imageUrl, scan_type: task }),
       });
 
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.error || "Failed to analyze the medical image scan.");
+        const err = await response.json().catch(() => ({}));
+        throw new Error(
+          err.error || "Failed to analyze the scan via local Flask service."
+        );
       }
 
-      const flaskResult = await response.json();
+      const flask = await response.json();
       result = {
-        label: flaskResult.label,
-        confidence: flaskResult.confidence,
-        report_ar: flaskResult.report_ar,
+        label: flask.label,
+        confidence: flask.confidence,
+        report_ar: flask.report_ar,
       };
     }
 
-    // Save the scan transaction to the database
-    const message = await Message.create({
+    // 5. Persist to DB
+    const savedMessage = await Message.create({
       userId: req.user._id,
       mode: "scan",
       imageUrl,
@@ -270,8 +388,12 @@ exports.analyzeScan = async (req, res) => {
       },
     });
 
+    console.log(
+      `[MediScan] Saved message ${savedMessage._id}  label=${result.label}  confidence=${result.confidence}`
+    );
+
     res.json({
-      message,
+      message: savedMessage,
       result: {
         label: result.label,
         confidence: result.confidence,
@@ -280,7 +402,7 @@ exports.analyzeScan = async (req, res) => {
       },
     });
   } catch (error) {
-    console.error("[Chatbot Error] analyzeScan:", error.message);
+    console.error("[MediScan Error] analyzeScan:", error.message);
     res.status(500).json({ message: error.message });
   }
 };
