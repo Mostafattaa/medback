@@ -247,31 +247,18 @@ exports.analyzeScan = async (req, res) => {
 
     // ── HuggingFace Gradio path ───────────────────────────────────────────
     if (serviceUrl.includes("hf.space")) {
-      // 1. Download image from Cloudinary → base64 data URL
-      const imgRes = await fetch(imageUrl);
-      if (!imgRes.ok) {
-        throw new Error(
-          "Failed to download scan image from cloud storage."
-        );
-      }
-      const imgBuffer = await imgRes.arrayBuffer();
-      const base64 = Buffer.from(imgBuffer).toString("base64");
-      const mimeType =
-        imgRes.headers.get("content-type") || "image/jpeg";
-      const dataUrl = `data:${mimeType};base64,${base64}`;
-
-      console.log(
-        `[MediScan] Image base64 ready (${Math.round(dataUrl.length / 1024)} KB)`
-      );
-
-      // 2. Submit prediction job to Gradio SSE API
-      //    The Gradio Space expects gr.Image as an ImageData object, NOT a raw base64 string.
-      //    Confirmed via /gradio_api/info: img = { url: "<base64DataUrl>", meta: { _type: "gradio.FileData" } }
+      // Pass the Cloudinary URL directly in the ImageData object.
+      // The HF Space fetches the image itself — no base64 encoding needed.
+      // This keeps the payload tiny (~200 bytes) and avoids Vercel's 4.5MB body limit.
       const imagePayload = {
-        url: dataUrl,
+        url: imageUrl,  // Cloudinary secure URL
         meta: { _type: "gradio.FileData" },
       };
 
+      console.log(`[MediScan] Submitting prediction — task=${task} url=${imageUrl.slice(0, 60)}...`);
+
+      // 2. Submit prediction job to Gradio SSE API
+      //    Confirmed via /gradio_api/info: img = ImageData { url, meta: { _type: "gradio.FileData" } }
       const predictRes = await fetch(
         `${serviceUrl}/gradio_api/call/predict`,
         {
