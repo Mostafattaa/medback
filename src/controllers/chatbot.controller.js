@@ -93,65 +93,42 @@ function _parseModelOutput(rawOutput) {
   return { label, confidence };
 }
 
-// ── SSE stream reader ─────────────────────────────────────────────────────────
+// ── SSE response parser ───────────────────────────────────────────────────────
+// Reads the full SSE response body as text (works in Vercel serverless).
+// Vercel kills long-lived streaming connections so we use response.text()
+// which waits for the full body — no getReader() streaming needed.
 async function _readGradioStream(streamRes) {
-  const reader = streamRes.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
+  const fullBody = await streamRes.text();
+  console.log("[MediScan] SSE body:", fullBody.slice(0, 300));
+
   let predictionData = null;
   let lastEvent = "";
 
-  while (true) {
-    const { value, done } = await reader.read();
+  for (const line of fullBody.split("\n")) {
+    const t = line.trim();
+    if (t.startsWith("event:")) {
+      lastEvent = t.substring(6).trim();
+      continue;
+    }
+    if (!t.startsWith("data:")) continue;
 
-    if (done) {
-      // Flush remaining buffer on stream close
-      const trimmed = buffer.trim();
-      if (trimmed.startsWith("data:")) {
-        const content = trimmed.substring(5).trim();
-        if (content && content !== "null") {
-          try {
-            const parsed = JSON.parse(content);
-            const arr = Array.isArray(parsed) ? parsed : parsed.data || null;
-            if (arr && arr.length >= 1) predictionData = arr;
-          } catch (_) {}
-        }
-      }
-      break;
+    const content = t.substring(5).trim();
+    if (!content || content === "null") continue;
+
+    if (lastEvent === "error") {
+      let errMsg = "unknown";
+      try { errMsg = JSON.parse(content).error || errMsg; } catch (_) {}
+      throw new Error(`HuggingFace Space model error: ${errMsg}`);
     }
 
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split("\n");
-    buffer = lines.pop(); // keep partial line
-
-    for (const line of lines) {
-      const t = line.trim();
-      if (t.startsWith("event:")) {
-        lastEvent = t.substring(6).trim();
-        console.log(`[MediScan] SSE event: ${lastEvent}`);
-        continue;
+    try {
+      const parsed = JSON.parse(content);
+      const arr = Array.isArray(parsed) ? parsed : (parsed.data || null);
+      if (arr && Array.isArray(arr) && arr.length >= 1) {
+        predictionData = arr;
+        console.log(`[MediScan] Result (event=${lastEvent}):`, String(arr[0]).slice(0, 120));
       }
-      if (!t.startsWith("data:")) continue;
-
-      const content = t.substring(5).trim();
-      if (!content || content === "null") continue;
-
-      try {
-        const parsed = JSON.parse(content);
-        const arr = Array.isArray(parsed) ? parsed : parsed.data || null;
-        if (arr && Array.isArray(arr) && arr.length >= 1) {
-          predictionData = arr;
-          console.log(
-            `[MediScan] SSE result captured (event=${lastEvent}):`,
-            String(arr[0]).slice(0, 120)
-          );
-        }
-      } catch (_) {
-        // non-JSON SSE line — ignore
-      }
-    }
-
-    if (predictionData) break;
+    } catch (_) {}
   }
 
   return predictionData;
@@ -247,86 +224,62 @@ exports.analyzeScan = async (req, res) => {
 
     // ── HuggingFace Gradio path ───────────────────────────────────────────
     if (serviceUrl.includes("hf.space")) {
-      // Pass the Cloudinary URL directly in the ImageData object.
-      // The HF Space fetches the image itself — no base64 encoding needed.
-      // This keeps the payload tiny (~200 bytes) and avoids Vercel's 4.5MB body limit.
-      const imagePayload = {
-        url: imageUrl,  // Cloudinary secure URL
-        meta: { _type: "gradio.FileData" },
+      // Always use base64 data URL — HF Space cannot reach external Cloudinary URLs
+      // from its sandboxed environment. Download here, encode, send inline.
+      console.log(`[MediScan] Downloading image for base64 encoding...`);
+      const imgRes = await fetch(imageUrl);
+      if (!imgRes.ok) {
+        throw new Error("Failed to download scan image from Cloudinary.");
+      }
+      const imgBuffer = await imgRes.arrayBuffer();
+      const base64 = Buffer.from(imgBuffer).toString("base64");
+      const mimeType = imgRes.headers.get("content-type") || "image/jpeg";
+      const dataUrl = `data:${mimeType};base64,${base64}`;
+      console.log(`[MediScan] base64 ready — ${Math.round(dataUrl.length / 1024)}KB  task=${task}`);
+
+      // Submit prediction via Gradio SSE API
+      // img must be an ImageData object: { url: "<data URL>", meta: { _type: "gradio.FileData" } }
+      const imagePayload = { url: dataUrl, meta: { _type: "gradio.FileData" } };
+      const hfHeaders = {
+        "Content-Type": "application/json",
+        ...(process.env.HF_TOKEN ? { Authorization: `Bearer ${process.env.HF_TOKEN}` } : {}),
       };
 
-      console.log(`[MediScan] Submitting prediction — task=${task} url=${imageUrl.slice(0, 60)}...`);
-
-      // 2. Submit prediction job to Gradio SSE API
-      //    Confirmed via /gradio_api/info: img = ImageData { url, meta: { _type: "gradio.FileData" } }
-      const predictRes = await fetch(
-        `${serviceUrl}/gradio_api/call/predict`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...(process.env.HF_TOKEN
-              ? { Authorization: `Bearer ${process.env.HF_TOKEN}` }
-              : {}),
-          },
-          body: JSON.stringify({ data: [imagePayload, task] }),
-        }
-      );
+      const predictRes = await fetch(`${serviceUrl}/gradio_api/call/predict`, {
+        method: "POST",
+        headers: hfHeaders,
+        body: JSON.stringify({ data: [imagePayload, task] }),
+      });
 
       if (!predictRes.ok) {
         const errText = await predictRes.text().catch(() => "");
-        console.error(
-          `[MediScan] Predict init failed (${predictRes.status}):`,
-          errText.slice(0, 300)
-        );
-        throw new Error(
-          `Failed to start prediction on HuggingFace Space (HTTP ${predictRes.status}).`
-        );
+        console.error(`[MediScan] Predict POST failed (${predictRes.status}):`, errText.slice(0, 400));
+        throw new Error(`HuggingFace Space prediction failed (HTTP ${predictRes.status}): ${errText.slice(0, 150)}`);
       }
 
       const { event_id: eventId } = await predictRes.json();
       if (!eventId) {
-        throw new Error(
-          "HuggingFace Space returned no event_id. Is the Space awake?"
-        );
+        throw new Error("HuggingFace Space returned no event_id.");
       }
       console.log(`[MediScan] Gradio event_id: ${eventId}`);
 
-      // 3. Poll SSE stream for result
-      const streamRes = await fetch(
-        `${serviceUrl}/gradio_api/call/predict/${eventId}`,
-        {
-          headers: process.env.HF_TOKEN
-            ? { Authorization: `Bearer ${process.env.HF_TOKEN}` }
-            : {},
-        }
-      );
+      // Read SSE stream for result
+      const streamRes = await fetch(`${serviceUrl}/gradio_api/call/predict/${eventId}`, {
+        headers: process.env.HF_TOKEN ? { Authorization: `Bearer ${process.env.HF_TOKEN}` } : {},
+      });
       if (!streamRes.ok) {
-        throw new Error(
-          "Failed to open prediction result stream from HuggingFace Space."
-        );
+        throw new Error(`Failed to open SSE stream (HTTP ${streamRes.status}).`);
       }
 
       const predictionData = await _readGradioStream(streamRes);
       if (!predictionData) {
-        throw new Error(
-          "Prediction stream closed without a result. The model may have timed out."
-        );
+        throw new Error("Prediction stream closed without a result.");
       }
 
-      // 4. Parse the model's text output
-      //    app.py returns a single formatted string in predictionData[0]
       const rawOutput = String(predictionData[0] || "");
-      console.log(
-        "[MediScan] Raw model output:",
-        rawOutput.slice(0, 200)
-      );
+      console.log("[MediScan] Raw output:", rawOutput.slice(0, 200));
 
-      const { label: parsedLabel, confidence: parsedConf } =
-        _parseModelOutput(rawOutput);
-
-      // Confidence: use parsed value, else fall back to a neutral 0.00
-      // (we never fabricate a fake high confidence)
+      const { label: parsedLabel, confidence: parsedConf } = _parseModelOutput(rawOutput);
       const label = parsedLabel || (task === "COVID" ? "COVID" : "Glioma");
       const confidence = parsedConf !== null ? parsedConf : null;
 
