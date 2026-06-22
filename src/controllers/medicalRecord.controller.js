@@ -29,12 +29,16 @@ exports.updateMyRecord = async (req, res) => {
     await record.save();
 
     if (record.permanentlyDeferred) {
-        await rabbitMQ.sendToQueue(rabbitMQ.queues.NOTIFICATIONS, {
-            userId: userId,
-            title: "Medical Status Update ⚠️",
-            message: "Your eligibility status has been updated based on recent medical info. Please check your profile.",
-            type: "ELIGIBILITY_CRITICAL"
-        });
+        try {
+            await rabbitMQ.sendToQueue(rabbitMQ.queues.NOTIFICATIONS, {
+                userId: userId,
+                title: "Medical Status Update ⚠️",
+                message: "Your eligibility status has been updated based on recent medical info. Please check your profile.",
+                type: "ELIGIBILITY_CRITICAL"
+            });
+        } catch (mqErr) {
+            console.error("[medicalRecord] RabbitMQ notification skipped:", mqErr.message);
+        }
 
         await NotificationService.sendEmail(
             req.user.email,

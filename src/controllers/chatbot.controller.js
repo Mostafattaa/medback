@@ -280,7 +280,11 @@ exports.analyzeScan = async (req, res) => {
       console.log("[MediScan] Raw output:", rawOutput.slice(0, 200));
 
       const { label: parsedLabel, confidence: parsedConf } = _parseModelOutput(rawOutput);
-      const label = parsedLabel || (task === "COVID" ? "COVID" : "Glioma");
+      if (!parsedLabel) {
+        console.error("[MediScan] Could not parse model output:", rawOutput.slice(0, 300));
+        throw new Error("Could not parse model output. Please try again.");
+      }
+      const label = parsedLabel;
       const confidence = parsedConf !== null ? parsedConf : null;
 
       result = {
