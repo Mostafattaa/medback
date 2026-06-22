@@ -3,16 +3,6 @@ const Message = require("../models/message.model");
 const AI_CHAT_URL = process.env.MEDBRIDGE_AI_CHAT_URL || "https://mostafatta-medbridgeai.hf.space";
 
 // ── Label maps ────────────────────────────────────────────────────────────────
-// Maps the Arabic titles returned by app.py back to canonical English labels
-const TITLE_TO_LABEL = {
-  "إيجابي COVID-19": "COVID",
-  "سلبي COVID-19": "Non-COVID",
-  "Glioma (ورم دبقي)": "Glioma",
-  "Meningioma (ورم سحائي)": "Meningioma",
-  "Pituitary Tumor": "Pituitary",
-  "No Tumor": "No Tumor",
-};
-
 const ARABIC_LABELS = {
   "COVID": "كوفيد-19",
   "Non-COVID": "غير مصاب بكوفيد-19",
@@ -23,6 +13,8 @@ const ARABIC_LABELS = {
 };
 
 const ARABIC_TASK = {
+  "Brain MRI": "تحليل أورام المخ بالرنين المغناطيسي",
+  "COVID CT": "تحليل الأشعة المقطعية لكوفيد-19",
   "Brain Tumor": "تحليل أورام المخ بالرنين المغناطيسي",
   "COVID": "تحليل الأشعة المقطعية لكوفيد-19",
 };
@@ -53,44 +45,6 @@ function _buildArabicReport(label, confidence, task, rawModelOutput) {
 ${statusLine}
 ${modelSection}
 تنبيه: هذا التقرير مُولَّد تلقائيًا بواسطة نموذج ذكاء اصطناعي للتقييم الأولي فقط، ولا يُغني عن استشارة طبيب متخصص. يُرجى عرض النتيجة على طبيب مختص لتأكيد التشخيص واتخاذ الإجراء المناسب.`;
-}
-
-// ── Output parser ─────────────────────────────────────────────────────────────
-// Handles the text format that app.py predict() actually returns:
-//   🧠 Diagnosis: {title}
-//   📌 Symptoms: ...
-//   💊 Recommendations: ...
-//
-// Also handles the enhanced format with confidence:
-//   🧠 التشخيص / Diagnosis: {title}
-//   📊 نسبة الثقة / Confidence: 98.54%
-function _parseModelOutput(rawOutput) {
-  let label = null;
-  let confidence = null;
-
-  if (!rawOutput || !rawOutput.trim()) {
-    return { label: null, confidence: null };
-  }
-
-  // ── Try: "Diagnosis: <title>" (original app.py format)
-  // Matches both "🧠 Diagnosis:" and "🧠 التشخيص / Diagnosis:"
-  const diagMatch = rawOutput.match(
-    /(?:Diagnosis|التشخيص\s*\/\s*Diagnosis)\s*[:\-]\s*(.+?)(?:\n|$)/i
-  );
-  if (diagMatch) {
-    const title = diagMatch[1].trim();
-    label = TITLE_TO_LABEL[title] || title;
-  }
-
-  // ── Try: "Confidence: 98.54%" (enhanced app.py format)
-  const confMatch = rawOutput.match(
-    /(?:Confidence|نسبة الثقة\s*\/\s*Confidence)\s*[:\-]\s*([\d.]+)\s*%/i
-  );
-  if (confMatch) {
-    confidence = parseFloat(confMatch[1]) / 100;
-  }
-
-  return { label, confidence };
 }
 
 // ── SSE response parser ───────────────────────────────────────────────────────
@@ -198,14 +152,13 @@ exports.analyzeScan = async (req, res) => {
       return res.status(400).json({ message: "Please specify a scan type." });
     }
 
-    // Map frontend scan type values → app.py Radio choices
-    // app.py Radio: ["COVID", "Brain Tumor"]
-    // Frontend select: "Brain MRI" | "COVID CT"
+    // Map frontend scan type values → HF Space Dropdown choices
+    // HF Space Dropdown: ["Brain MRI", "COVID CT"]
     const SCAN_TYPE_MAP = {
-      "Brain MRI": "Brain Tumor",
-      "COVID CT": "COVID",
-      "Brain Tumor": "Brain Tumor",
-      "COVID": "COVID",
+      "Brain MRI": "Brain MRI",
+      "COVID CT": "COVID CT",
+      "Brain Tumor": "Brain MRI",
+      "COVID": "COVID CT",
     };
     const task = SCAN_TYPE_MAP[scanType];
     if (!task) {
@@ -216,7 +169,7 @@ exports.analyzeScan = async (req, res) => {
 
     const imageUrl = req.file.path; // Cloudinary secure URL
     const serviceUrl =
-      process.env.PYTHON_AI_SERVICE_URL || "https://shahd1265-aaaa.hf.space";
+      process.env.PYTHON_AI_SERVICE_URL || "https://weam14-medical-ai-system1.hf.space";
 
     console.log(`[MediScan] task=${task}  service=${serviceUrl}`);
 
@@ -248,7 +201,7 @@ exports.analyzeScan = async (req, res) => {
       const predictRes = await fetch(`${serviceUrl}/gradio_api/call/predict`, {
         method: "POST",
         headers: hfHeaders,
-        body: JSON.stringify({ data: [imagePayload, task] }),
+        body: JSON.stringify({ data: [task, imagePayload] }),
       });
 
       if (!predictRes.ok) {
@@ -276,21 +229,34 @@ exports.analyzeScan = async (req, res) => {
         throw new Error("Prediction stream closed without a result.");
       }
 
-      const rawOutput = String(predictionData[0] || "");
-      console.log("[MediScan] Raw output:", rawOutput.slice(0, 200));
+      // Space returns 3 outputs: [Diagnosis, Confidence, Arabic Report]
+      const LABEL_NORMALIZE = {
+        "COVID": "COVID", "non-COVID": "Non-COVID", "Non-COVID": "Non-COVID",
+        "Glioma": "Glioma", "Meningioma": "Meningioma",
+        "No Tumor": "No Tumor", "Pituitary": "Pituitary",
+      };
 
-      const { label: parsedLabel, confidence: parsedConf } = _parseModelOutput(rawOutput);
-      if (!parsedLabel) {
-        console.error("[MediScan] Could not parse model output:", rawOutput.slice(0, 300));
+      const diagRaw = String(predictionData[0] || "").trim();
+      const confRaw = String(predictionData[1] || "").trim();
+      const reportRaw = String(predictionData[2] || "").trim();
+
+      console.log("[MediScan] diag:", diagRaw, "| conf:", confRaw);
+
+      const label = LABEL_NORMALIZE[diagRaw] || diagRaw;
+      if (!label) {
+        console.error("[MediScan] Empty diagnosis from model:", predictionData);
         throw new Error("Could not parse model output. Please try again.");
       }
-      const label = parsedLabel;
-      const confidence = parsedConf !== null ? parsedConf : null;
+
+      const confPctMatch = confRaw.match(/([\d.]+)\s*%/);
+      const confidence = confPctMatch
+        ? parseFloat(confPctMatch[1]) / 100
+        : (parseFloat(confRaw) || null);
 
       result = {
         label,
         confidence,
-        report_ar: _buildArabicReport(label, confidence, task, rawOutput),
+        report_ar: _buildArabicReport(label, confidence, task, reportRaw),
       };
 
     // ── Local Flask fallback ──────────────────────────────────────────────
