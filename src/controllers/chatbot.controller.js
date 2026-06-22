@@ -118,7 +118,7 @@ exports.analyzeScan = async (req, res) => {
 
     const imageUrl = req.file.path; // Cloudinary secure URL
     const serviceUrl =
-      process.env.PYTHON_AI_SERVICE_URL || "https://weam14-medical-ai-system1.hf.space";
+      process.env.PYTHON_AI_SERVICE_URL || "https://mostafatta-mdei.hf.space";
 
     console.log(`[MediScan] task=${task}  service=${serviceUrl}`);
 
