@@ -1,7 +1,5 @@
 const Message = require("../models/message.model");
 
-const AI_CHAT_URL = process.env.MEDBRIDGE_AI_CHAT_URL || "https://mostafatta-medbridgeai.hf.space";
-
 // ── Label maps ────────────────────────────────────────────────────────────────
 const ARABIC_LABELS = {
   "COVID": "كوفيد-19",
@@ -87,55 +85,6 @@ async function _readGradioStream(streamRes) {
 
   return predictionData;
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// @desc    Analyze Message — proxies to MedBridge AI Chat Service
-// @route   POST /api/chatbot/analyze
-// ─────────────────────────────────────────────────────────────────────────────
-exports.analyzeMessage = async (req, res) => {
-  try {
-    const { message, history = [] } = req.body;
-
-    if (!message || !message.trim()) {
-      return res.status(400).json({ message: "Message is required." });
-    }
-
-    const aiRes = await fetch(`${AI_CHAT_URL}/chat`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        message,
-        history,
-        user_id: req.user._id.toString(),
-        source: "medbridge_backend",
-      }),
-    });
-
-    if (!aiRes.ok) {
-      const errBody = await aiRes.json().catch(() => ({}));
-      console.error("[Chatbot] AI service error:", errBody);
-      return res
-        .status(502)
-        .json({ message: "AI service unavailable. Please try again." });
-    }
-
-    const aiData = await aiRes.json();
-
-    await Message.create({
-      userId: req.user._id,
-      mode: "text",
-      questions: message,
-      aiResponse: aiData,
-    }).catch((err) =>
-      console.error("[Chatbot] DB save failed:", err.message)
-    );
-
-    res.json({ reply: aiData });
-  } catch (error) {
-    console.error("[Chatbot Error] analyzeMessage:", error.message);
-    res.status(500).json({ message: "Failed to connect to AI service." });
-  }
-};
 
 // ─────────────────────────────────────────────────────────────────────────────
 // @desc    Analyze Scan — routes image to MediScan HuggingFace Space
